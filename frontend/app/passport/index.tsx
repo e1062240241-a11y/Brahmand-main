@@ -1,8 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Dimensions, TouchableOpacity, Platform } from 'react-native';
+import React, { useEffect, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, Dimensions, TouchableOpacity, Platform, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter , useIsFocused } from 'expo-router';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  withSequence,
+  runOnJS,
+} from 'react-native-reanimated';
 import { usePassportStore } from '../../src/store/passportStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { useLanguageStore } from '../../src/utils/i18n';
@@ -21,6 +29,22 @@ export default function PassportCoverScreen() {
 
   const [isOpening, setIsOpening] = useState(false);
 
+  // UI-thread tactile press and open animation
+  const cardScale = useSharedValue(1);
+  const cardRotate = useSharedValue(0);
+  const cardOpacity = useSharedValue(1);
+
+  const cardAnimatedStyle = useAnimatedStyle(() => {
+    return {
+      opacity: cardOpacity.value,
+      transform: [
+        { scale: cardScale.value },
+        { perspective: 1000 },
+        { rotateY: `${cardRotate.value}deg` },
+      ],
+    };
+  });
+
   useEffect(() => {
     loadPassport();
   }, []);
@@ -28,6 +52,9 @@ export default function PassportCoverScreen() {
   useEffect(() => {
     if (isFocused) {
       setIsOpening(false);
+      cardScale.value = withSpring(1, { damping: 15, stiffness: 150 });
+      cardRotate.value = withSpring(0, { damping: 15, stiffness: 150 });
+      cardOpacity.value = withTiming(1, { duration: 150 });
       // Fetch latest profile from backend
       const fetchLatest = async () => {
         try {
@@ -54,7 +81,32 @@ export default function PassportCoverScreen() {
   const handleOpenPassport = () => {
     if (isOpening) return;
     setIsOpening(true);
+
+    cardScale.value = withSequence(
+      withTiming(0.96, { duration: 100 }),
+      withTiming(1.04, { duration: 200 }, (finished) => {
+        if (finished) {
+          runOnJS(navigateToInner)();
+        }
+      })
+    );
+    cardRotate.value = withTiming(-8, { duration: 300 });
+  };
+
+  const navigateToInner = () => {
     router.push('/passport/inner' as any);
+  };
+
+  const handlePressIn = () => {
+    if (!isOpening) {
+      cardScale.value = withSpring(0.96, { damping: 12, stiffness: 200 });
+    }
+  };
+
+  const handlePressOut = () => {
+    if (!isOpening) {
+      cardScale.value = withSpring(1, { damping: 12, stiffness: 200 });
+    }
   };
 
   return (
@@ -76,12 +128,13 @@ export default function PassportCoverScreen() {
 
         {/* Main Content Area */}
         <View style={styles.content}>
-          <TouchableOpacity 
-            activeOpacity={0.9}
+          <Pressable 
             onPress={handleOpenPassport}
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
             disabled={isOpening}
           >
-            <View style={styles.cardContainer}>
+            <Reanimated.View style={[styles.cardContainer, cardAnimatedStyle]}>
               <Image 
                 source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/pass.webp' }}
                 style={styles.passportImage}
@@ -93,8 +146,8 @@ export default function PassportCoverScreen() {
                 <Text style={styles.userName}>{user?.name || (language === 'hi' ? 'सनातनी' : 'Sanatani')}</Text>
                 <Text style={styles.subText}>{language === 'hi' ? 'आपकी सनातन यात्रा' : 'Your Sanatani Passport'}</Text>
               </View>
-            </View>
-          </TouchableOpacity>
+            </Reanimated.View>
+          </Pressable>
         </View>
       </SafeAreaView>
     </LinearGradient>

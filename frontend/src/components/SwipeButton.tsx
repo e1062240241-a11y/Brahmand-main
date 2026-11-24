@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useCallback, useState } from 'react';
-import { View, Text, StyleSheet, PanResponder, Dimensions, Platform, LayoutChangeEvent } from 'react-native';
+import { View, Text, StyleSheet, Dimensions, Platform, LayoutChangeEvent } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -76,16 +77,34 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
 
   const [containerWidth, setContainerWidth] = useState(SCREEN_WIDTH - 50);
   const slideDistance = Math.max(0, containerWidth - circleWidth - (padding * 2));
+  const slideDistanceShared = useSharedValue(slideDistance);
+
+  useEffect(() => {
+    slideDistanceShared.value = slideDistance;
+  }, [slideDistance, slideDistanceShared]);
 
   const translateX = useSharedValue(0);
   const pulseScale = useSharedValue(1);
   const hintOpacity = useSharedValue(0);
   const isDragging = useSharedValue(0);
+  const isSwiped = useSharedValue(false);
+  const hasPassedThreshold = useSharedValue(false);
+  const startX = useSharedValue(0);
 
-  const swipedRef = useRef(false);
   const hasPlayedHintRef = useRef(false);
   const isHintAnimatingRef = useRef(false);
-  const hasPassedThresholdRef = useRef(false);
+
+  const triggerLightHaptic = useCallback(() => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (_) {}
+  }, []);
+
+  const triggerMediumHaptic = useCallback(() => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch (_) {}
+  }, []);
 
   const triggerOnSwipeComplete = useCallback(() => {
     try {
@@ -93,12 +112,12 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
     } catch (_) {}
     onSwipeComplete();
     setTimeout(() => {
-      swipedRef.current = false;
-      hasPassedThresholdRef.current = false;
+      isSwiped.value = false;
+      hasPassedThreshold.value = false;
       translateX.value = withTiming(0, { duration: 250 });
       isDragging.value = withTiming(0, { duration: 200 });
     }, 1000);
-  }, [onSwipeComplete, translateX, isDragging]);
+  }, [onSwipeComplete, isSwiped, hasPassedThreshold, translateX, isDragging]);
 
   const onHintAnimationEnd = useCallback(() => {
     isHintAnimatingRef.current = false;
@@ -119,12 +138,21 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
     }
   }, [translateX, pulseScale, hintOpacity]);
 
+  const cancelHintWorklet = () => {
+    'worklet';
+    cancelAnimation(translateX);
+    cancelAnimation(pulseScale);
+    cancelAnimation(hintOpacity);
+    pulseScale.value = withTiming(1, { duration: 150 });
+    hintOpacity.value = withTiming(0, { duration: 150 });
+  };
+
   // Onboarding micro-interaction: plays once per page visit after delay
   useEffect(() => {
     if (hasPlayedHintRef.current || slideDistance <= 0) return;
 
     const timer = setTimeout(() => {
-      if (swipedRef.current || hasPlayedHintRef.current) return;
+      if (isSwiped.value || hasPlayedHintRef.current) return;
       hasPlayedHintRef.current = true;
       isHintAnimatingRef.current = true;
 
@@ -156,102 +184,96 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [slideDistance, onHintAnimationEnd, hintOpacity, pulseScale, translateX]);
+  }, [slideDistance, onHintAnimationEnd, hintOpacity, pulseScale, translateX, isSwiped]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => !swipedRef.current,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) =>
-        !swipedRef.current &&
-        Math.abs(gestureState.dx) > 3 &&
-        Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-      onMoveShouldSetPanResponderCapture: (_, gestureState) =>
-        !swipedRef.current &&
-        Math.abs(gestureState.dx) > 3 &&
-        Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-      onPanResponderGrant: () => {
-        cancelHintAnimation();
-        cancelAnimation(translateX);
-        isDragging.value = withTiming(1, { duration: 120 });
-        hasPassedThresholdRef.current = false;
-        try {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        } catch (_) {}
-      },
-      onPanResponderMove: (_, gestureState) => {
-        if (swipedRef.current) return;
-        const rawX = gestureState.dx;
+  // Native UI-thread Pan gesture via react-native-gesture-handler
+  const panGesture = Gesture.Pan()
+    .hitSlop({ top: 12, bottom: 12, left: 12, right: 12 })
+    .onBegin(() => {
+      'worklet';
+      if (isSwiped.value) return;
+      cancelHintWorklet();
+      isDragging.value = withTiming(1, { duration: 120 });
+      hasPassedThreshold.value = false;
+      startX.value = translateX.value;
+      runOnJS(triggerLightHaptic)();
+      runOnJS(cancelHintAnimation)();
+    })
+    .onUpdate((event) => {
+      'worklet';
+      if (isSwiped.value) return;
 
-        // Elastic resistance (rubber-banding) for high-responsiveness iOS feel:
-        let calculatedX: number;
-        if (rawX < 0) {
-          // Strong elastic resistance when dragging backwards
-          calculatedX = -Math.pow(Math.abs(rawX), 0.5) * 1.8;
-        } else if (rawX <= slideDistance) {
-          // Responsive 1:1 direct tracking
-          calculatedX = rawX;
-        } else {
-          // Noticeable elastic resistance beyond slide distance
-          const excess = rawX - slideDistance;
-          calculatedX = slideDistance + Math.pow(excess, 0.5) * 1.8;
-        }
+      const rawX = startX.value + event.translationX;
+      const maxDistance = slideDistanceShared.value;
 
-        translateX.value = calculatedX;
+      // Elastic resistance (rubber-banding) calculated directly on the UI thread
+      let calculatedX: number;
+      if (rawX < 0) {
+        calculatedX = -Math.pow(Math.abs(rawX), 0.5) * 1.8;
+      } else if (rawX <= maxDistance) {
+        calculatedX = rawX;
+      } else {
+        const excess = rawX - maxDistance;
+        calculatedX = maxDistance + Math.pow(excess, 0.5) * 1.8;
+      }
 
-        // Haptic feedback when crossing the 60% completion threshold
-        if (rawX >= slideDistance * 0.6 && !hasPassedThresholdRef.current) {
-          hasPassedThresholdRef.current = true;
-          try {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          } catch (_) {}
-        } else if (rawX < slideDistance * 0.6 && hasPassedThresholdRef.current) {
-          hasPassedThresholdRef.current = false;
-        }
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (swipedRef.current) return;
-        isDragging.value = withTiming(0, { duration: 150 });
+      translateX.value = calculatedX;
 
-        // Trigger on reaching 55% or on brisk rightward flick (velocity > 0.6)
-        const passedDistance = gestureState.dx >= slideDistance * 0.55;
-        const passedVelocity = gestureState.dx > slideDistance * 0.2 && gestureState.vx > 0.6;
+      // Native haptic feedback trigger when crossing the 60% completion threshold
+      if (rawX >= maxDistance * 0.6 && !hasPassedThreshold.value) {
+        hasPassedThreshold.value = true;
+        runOnJS(triggerMediumHaptic)();
+      } else if (rawX < maxDistance * 0.6 && hasPassedThreshold.value) {
+        hasPassedThreshold.value = false;
+      }
+    })
+    .onEnd((event) => {
+      'worklet';
+      if (isSwiped.value) return;
+      isDragging.value = withTiming(0, { duration: 150 });
 
-        if (passedDistance || passedVelocity) {
-          swipedRef.current = true;
-          translateX.value = withSpring(slideDistance, {
+      const maxDistance = slideDistanceShared.value;
+      const passedDistance = translateX.value >= maxDistance * 0.55;
+      const passedVelocity = translateX.value > maxDistance * 0.2 && event.velocityX > 600;
+
+      if (passedDistance || passedVelocity) {
+        isSwiped.value = true;
+        translateX.value = withSpring(
+          maxDistance,
+          {
             stiffness: 240,
             damping: 25,
             mass: 0.75,
             overshootClamping: true,
-          }, (finished) => {
+          },
+          (finished) => {
             'worklet';
             if (finished) {
               runOnJS(triggerOnSwipeComplete)();
             }
-          });
-        } else {
-          translateX.value = withSpring(0, {
-            stiffness: 220,
-            damping: 24,
-            mass: 0.85,
-            overshootClamping: true,
-          });
-        }
-      },
-      onPanResponderTerminate: () => {
-        if (!swipedRef.current) {
-          isDragging.value = withTiming(0, { duration: 150 });
-          translateX.value = withSpring(0, {
-            stiffness: 220,
-            damping: 24,
-            mass: 0.85,
-            overshootClamping: true,
-          });
-        }
-      },
+          }
+        );
+      } else {
+        translateX.value = withSpring(0, {
+          stiffness: 220,
+          damping: 24,
+          mass: 0.85,
+          overshootClamping: true,
+        });
+      }
     })
-  ).current;
+    .onFinalize(() => {
+      'worklet';
+      if (!isSwiped.value) {
+        isDragging.value = withTiming(0, { duration: 150 });
+        translateX.value = withSpring(0, {
+          stiffness: 220,
+          damping: 24,
+          mass: 0.85,
+          overshootClamping: true,
+        });
+      }
+    });
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const measuredWidth = e.nativeEvent.layout.width;
@@ -262,10 +284,11 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
 
   // Main title fades out cleanly and shifts gently to right
   const titleAnimatedStyle = useAnimatedStyle(() => {
-    const clampedX = Math.max(0, Math.min(slideDistance, translateX.value));
-    const fadeEnd = slideDistance > 0 ? slideDistance * 0.45 : 1;
+    const maxDist = slideDistanceShared.value;
+    const clampedX = Math.max(0, Math.min(maxDist, translateX.value));
+    const fadeEnd = maxDist > 0 ? maxDist * 0.45 : 1;
     const opacity = interpolate(clampedX, [0, fadeEnd], [1, 0], Extrapolation.CLAMP);
-    const titleShift = interpolate(clampedX, [0, slideDistance], [0, 14], Extrapolation.CLAMP);
+    const titleShift = interpolate(clampedX, [0, maxDist > 0 ? maxDist : 1], [0, 14], Extrapolation.CLAMP);
 
     return {
       opacity,
@@ -275,7 +298,8 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
 
   // Track follow-fill: expands smoothly from left as circle moves
   const trackFillAnimatedStyle = useAnimatedStyle(() => {
-    const clampedX = Math.max(0, Math.min(slideDistance, translateX.value));
+    const maxDist = slideDistanceShared.value;
+    const clampedX = Math.max(0, Math.min(maxDist, translateX.value));
     return {
       width: clampedX + circleWidth + padding * 2,
     };
@@ -283,9 +307,10 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
 
   // Circular/rounded pod backing that travels together with the circle knob
   const circularPodAnimatedStyle = useAnimatedStyle(() => {
-    const clampedX = Math.max(0, Math.min(slideDistance, translateX.value));
+    const maxDist = slideDistanceShared.value;
+    const clampedX = Math.max(0, Math.min(maxDist, translateX.value));
     const dragScale = interpolate(isDragging.value, [0, 1], [1, 1.15], Extrapolation.CLAMP);
-    const podOpacity = interpolate(clampedX, [0, slideDistance * 0.5, slideDistance], [0.35, 0.6, 0.85], Extrapolation.CLAMP);
+    const podOpacity = interpolate(clampedX, [0, maxDist * 0.5, maxDist], [0.35, 0.6, 0.85], Extrapolation.CLAMP);
 
     return {
       opacity: podOpacity,
@@ -298,7 +323,8 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
 
   // Circle knob with responsive drag touch feedback
   const circleAnimatedStyle = useAnimatedStyle(() => {
-    const clampedX = Math.max(0, Math.min(slideDistance, translateX.value));
+    const maxDist = slideDistanceShared.value;
+    const clampedX = Math.max(0, Math.min(maxDist, translateX.value));
     const dragScale = interpolate(isDragging.value, [0, 1], [1, 1.05], Extrapolation.CLAMP);
 
     return {
@@ -344,13 +370,12 @@ export default React.memo(function SwipeButton({ onSwipeComplete, title }: Swipe
         <ChevronWave />
       </Animated.View>
 
-      {/* ॐ Slide Handle / Thumb */}
-      <Animated.View
-        style={[styles.circle, circleAnimatedStyle]}
-        {...panResponder.panHandlers}
-      >
-        <Text style={styles.icon}>ॐ</Text>
-      </Animated.View>
+      {/* ॐ Slide Handle / Thumb with Native UI-thread GestureDetector */}
+      <GestureDetector gesture={panGesture}>
+        <Animated.View style={[styles.circle, circleAnimatedStyle]}>
+          <Text style={styles.icon}>ॐ</Text>
+        </Animated.View>
+      </GestureDetector>
     </View>
   );
 });

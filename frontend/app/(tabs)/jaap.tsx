@@ -4,8 +4,6 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
-  FlatList,
   Pressable,
   Dimensions,
   Platform,
@@ -13,9 +11,16 @@ import {
   ImageBackground,
   LayoutAnimation,
   UIManager,
-  Animated,
   AppState,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedScrollHandler,
+  withSpring,
+  interpolate,
+  Extrapolation,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter, useIsFocused, useLocalSearchParams } from 'expo-router';
@@ -36,7 +41,7 @@ import { socketService } from '../../src/services/socket';
 import { getCurrentHanumanStatus, getCurrentOtherJaapStatus } from '../../src/features/live-mantra/schedule';
 import { formatTimeIST } from '../../src/utils/dateUtils';
 import { useTranslation } from '../../src/utils/i18n';
-import { useScrollToHideTabBar } from '../../src/utils/scroll';
+import { useUIThreadScrollToHideTabBar } from '../../src/utils/scroll';
 import { CustomLoader } from '../../src/components/CustomLoader';
 import { KathaSection } from '../../src/components/KathaSection';
 import { TempleCardImageItem } from '../../src/components/TempleCard';
@@ -109,8 +114,24 @@ export default function JaapLandingScreen() {
   const params = useLocalSearchParams<{ tab?: string; section?: string }>();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
-  const onJaapScrollTabBar = useScrollToHideTabBar();
+  const onJaapScrollTabBar = useUIThreadScrollToHideTabBar();
   const [now, setNow] = useState(new Date());
+
+  const jaapHorizontalScrollX = useSharedValue(0);
+  const onJaapHorizontalScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      jaapHorizontalScrollX.value = event.contentOffset.x;
+    },
+  });
+
+  const chipScrollX = useSharedValue(0);
+  const onChipScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      chipScrollX.value = event.contentOffset.x;
+    },
+  });
 
   const isNavigatingRef = useRef(false);
   const safeNavigate = useCallback((action: () => void | Promise<void>, cooldown = 800) => {
@@ -134,7 +155,7 @@ export default function JaapLandingScreen() {
   const initialSection =
     params.tab === 'temple' || params.section === 'temple' ? 'temple' : 'jaap';
   const [activeSection, setActiveSection] = useState<'jaap' | 'temple'>(initialSection);
-  const sectionAnim = useRef(new Animated.Value(initialSection === 'temple' ? 1 : 0)).current;
+  const sectionAnim = useSharedValue(initialSection === 'temple' ? 1 : 0);
   const hanumanStatus = getCurrentHanumanStatus(now);
   const [activeCounts, setActiveCounts] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
@@ -195,7 +216,7 @@ export default function JaapLandingScreen() {
 
 
   // Auto-scroll ref for More Live Jaaps
-  const jaapScrollRef = useRef<ScrollView>(null);
+  const jaapScrollRef = useRef<any>(null);
   const jaapScrollOffset = useRef(0);
   const jaapScrollDir = useRef(1); // 1 = forward, -1 = backward
   const CARD_WIDTH = JAAP_CARD_WIDTH + JAAP_CARD_MARGIN_RIGHT; // approx card width + gap
@@ -393,13 +414,30 @@ export default function JaapLandingScreen() {
         LayoutAnimation.create(240, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity)
       );
     }
-    Animated.spring(sectionAnim, {
-      toValue: section === 'jaap' ? 0 : 1,
-      useNativeDriver: true,
-      tension: 80,
-      friction: 12,
-    }).start();
+    sectionAnim.value = withSpring(section === 'jaap' ? 0 : 1, {
+      damping: 24,
+      stiffness: 220,
+      mass: 0.8,
+      overshootClamping: true,
+    });
   }, [activeSection, sectionAnim]);
+
+  const thumbAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    const targetOffset = (SCREEN_WIDTH - 40 - 8) / 2;
+    return {
+      transform: [
+        {
+          translateX: interpolate(
+            sectionAnim.value,
+            [0, 1],
+            [0, targetOffset],
+            Extrapolation.CLAMP
+          ),
+        },
+      ],
+    };
+  });
 
   useEffect(() => {
     const target = params.tab || params.section;
@@ -423,14 +461,7 @@ export default function JaapLandingScreen() {
               <Animated.View
                 style={[
                   styles.topTabThumb,
-                  {
-                    transform: [{
-                      translateX: sectionAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, (SCREEN_WIDTH - 40 - 8) / 2],
-                      }),
-                    }],
-                  },
+                  thumbAnimatedStyle,
                 ]}
                 pointerEvents="none"
               />
@@ -469,11 +500,12 @@ export default function JaapLandingScreen() {
         </View>
 
         {activeSection === 'jaap' ? (
-          <ScrollView
+          <Animated.ScrollView
             style={styles.mainScroll}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 90 + insets.bottom }}
             bounces
+            scrollEventThrottle={16}
             onScroll={onJaapScrollTabBar}
           >
             {/* 7-Day Sadhana Streak Tracker */}
@@ -497,15 +529,13 @@ export default function JaapLandingScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
+            <Animated.ScrollView
               ref={jaapScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.miniCardsRowPadding}
               scrollEventThrottle={16}
-              onScroll={(e) => {
-                jaapScrollOffset.current = e.nativeEvent.contentOffset.x;
-              }}
+              onScroll={onJaapHorizontalScroll}
             >
               {LIVE_JAAPS.map((jaap) => {
                 const isHanuman = jaap.id === '1';
@@ -602,7 +632,7 @@ export default function JaapLandingScreen() {
                   />
                 );
               })}
-            </ScrollView>
+            </Animated.ScrollView>
 
             {/* Shravan Katha Devotional Section */}
             <KathaSection onNavigate={safeNavigate} />
@@ -610,10 +640,10 @@ export default function JaapLandingScreen() {
             {/* More Upcoming Jaaps Section */}
             <UpcomingJaapsSection />
 
-          </ScrollView>
+          </Animated.ScrollView>
         ) : (
           <>
-            <FlatList
+            <Animated.FlatList
               style={styles.mainScroll}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 90 + insets.bottom }}
@@ -755,7 +785,13 @@ export default function JaapLandingScreen() {
 
                     {/* Temple Category Pills */}
                     <View style={styles.templeCatPillsRow}>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 20 }}>
+                      <Animated.ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ paddingLeft: 20 }}
+                        scrollEventThrottle={16}
+                        onScroll={onChipScroll}
+                      >
                         {(['All', 'Jyotirlinga', 'Shakti Peetha', 'Char Dham', 'Healing Temples', 'Sacred'] as const).map((cat) => {
                           let displayCat: string = cat;
                           if (t('language') === 'hi') {
@@ -821,7 +857,7 @@ export default function JaapLandingScreen() {
                             </Pressable>
                           );
                         })}
-                      </ScrollView>
+                      </Animated.ScrollView>
                     </View>
                   </View>
                 </View>

@@ -4,10 +4,15 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Animated,
-  Easing,
   ScrollView,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  Easing as ReanimatedEasing,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useGitaPlayerStore, GitaReciteMode } from '../../store/gitaPlayerStore';
@@ -73,27 +78,26 @@ export const GitaVisualizerView: React.FC<GitaVisualizerViewProps> = ({
   }, [isVideoEnabled, videoPlayer]);
 
   // Smooth cross-fade and scale transition when spoken text changes
-  const textFadeAnim = useRef(new Animated.Value(1)).current;
-  const textScaleAnim = useRef(new Animated.Value(1)).current;
+  const textFade = useSharedValue(1);
+  const textScale = useSharedValue(1);
 
   useEffect(() => {
-    textFadeAnim.setValue(0.25);
-    textScaleAnim.setValue(0.96);
-    Animated.parallel([
-      Animated.timing(textFadeAnim, {
-        toValue: 1,
-        duration: 260,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(textScaleAnim, {
-        toValue: 1,
-        friction: 8,
-        tension: 80,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [currentSpokenText, textFadeAnim, textScaleAnim]);
+    textFade.value = 0.25;
+    textScale.value = 0.96;
+    textFade.value = withTiming(1, {
+      duration: 260,
+      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
+    textScale.value = withSpring(1, {
+      damping: 14,
+      stiffness: 120,
+    });
+  }, [currentSpokenText, textFade, textScale]);
+
+  const spokenCardStyle = useAnimatedStyle(() => ({
+    opacity: textFade.value,
+    transform: [{ scale: textScale.value }],
+  }));
 
   // Mode cycle helper
   const cycleMode = useCallback(() => {
@@ -282,10 +286,7 @@ export const GitaVisualizerView: React.FC<GitaVisualizerViewProps> = ({
           <Animated.View
             style={[
               styles.spokenTextWrapper,
-              {
-                opacity: textFadeAnim,
-                transform: [{ scale: textScaleAnim }],
-              },
+              spokenCardStyle,
             ]}
           >
             <Text

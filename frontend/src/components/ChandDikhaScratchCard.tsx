@@ -15,9 +15,18 @@ import {
   Dimensions,
   PanResponder,
   TouchableOpacity,
-  Animated,
   Platform,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withSpring,
+  runOnJS,
+  interpolate,
+} from 'react-native-reanimated';
 import Svg, {
   Defs,
   Mask,
@@ -105,10 +114,27 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
       new Array(TOTAL_SAMPLE_POINTS).fill(initialRevealed)
     );
 
-    // Animations
-    const foilOpacityAnim = useRef(new Animated.Value(initialRevealed ? 0 : 1)).current;
-    const celebrateAnim = useRef(new Animated.Value(initialRevealed ? 1 : 0)).current;
-    const moonGlowAnim = useRef(new Animated.Value(1)).current;
+    // Animations on UI Thread via Reanimated
+    const foilOpacity = useSharedValue(initialRevealed ? 0 : 1);
+    const celebrateVal = useSharedValue(initialRevealed ? 1 : 0);
+    const moonGlow = useSharedValue(1);
+
+    const lunarHaloStyle = useAnimatedStyle(() => ({
+      transform: [{ scale: moonGlow.value }],
+    }));
+
+    const foilOverlayStyle = useAnimatedStyle(() => ({
+      opacity: foilOpacity.value,
+    }));
+
+    const celebrateBannerStyle = useAnimatedStyle(() => ({
+      opacity: celebrateVal.value,
+      transform: [
+        {
+          translateY: interpolate(celebrateVal.value, [0, 1], [-25, 0]),
+        },
+      ],
+    }));
 
     // Distinguish festivals
     const norm = (festivalName || '').toLowerCase();
@@ -123,25 +149,17 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
 
     const cleanSender = (senderName || '').trim();
 
-    // Subtle pulsing moon aura
+    // Subtle pulsing moon aura on UI Thread
     useEffect(() => {
-      const pulse = Animated.loop(
-        Animated.sequence([
-          Animated.timing(moonGlowAnim, {
-            toValue: 1.07,
-            duration: 1800,
-            useNativeDriver: true,
-          }),
-          Animated.timing(moonGlowAnim, {
-            toValue: 0.96,
-            duration: 1800,
-            useNativeDriver: true,
-          }),
-        ])
+      moonGlow.value = withRepeat(
+        withSequence(
+          withTiming(1.07, { duration: 1800 }),
+          withTiming(0.96, { duration: 1800 })
+        ),
+        -1,
+        true
       );
-      pulse.start();
-      return () => pulse.stop();
-    }, [moonGlowAnim]);
+    }, []);
 
     // Handle celebratory completion
     const handleRevealAll = useCallback(() => {
@@ -152,22 +170,13 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
-      Animated.parallel([
-        Animated.timing(foilOpacityAnim, {
-          toValue: 0,
-          duration: 550,
-          useNativeDriver: true,
-        }),
-        Animated.spring(celebrateAnim, {
-          toValue: 1,
-          friction: 6,
-          tension: 40,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        onRevealComplete?.();
+      foilOpacity.value = withTiming(0, { duration: 550 });
+      celebrateVal.value = withSpring(1, { damping: 15, stiffness: 120 }, (finished) => {
+        if (finished && onRevealComplete) {
+          runOnJS(onRevealComplete)();
+        }
       });
-    }, [foilOpacityAnim, celebrateAnim, onRevealComplete]);
+    }, [onRevealComplete]);
 
     // Reset scratch card to pristine state
     const handleReset = useCallback(() => {
@@ -180,10 +189,10 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
       setSparks([]);
       currentPathRef.current = '';
       clearedSamplesRef.current = new Array(TOTAL_SAMPLE_POINTS).fill(false);
-      foilOpacityAnim.setValue(1);
-      celebrateAnim.setValue(0);
+      foilOpacity.value = 1;
+      celebrateVal.value = 0;
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    }, [foilOpacityAnim, celebrateAnim]);
+    }, []);
 
     useImperativeHandle(ref, () => ({
       resetScratch: handleReset,
@@ -362,12 +371,10 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
 
             {/* Glowing Sacred Moon with Radiant Pulsing Halo */}
             <View style={styles.moonStage}>
-              <Animated.View
+              <Reanimated.View
                 style={[
                   styles.lunarHalo,
-                  {
-                    transform: [{ scale: moonGlowAnim }],
-                  },
+                  lunarHaloStyle,
                 ]}
               />
               <RNImage
@@ -429,11 +436,11 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
           {/* ======================================================== */}
           {/* OVERLAY LAYER: AUTHENTIC GOOGLE PAY STYLE SCRATCH FOIL   */}
           {/* ======================================================== */}
-          <Animated.View
+          <Reanimated.View
             style={[
               StyleSheet.absoluteFillObject,
               styles.scratchOverlay,
-              { opacity: foilOpacityAnim },
+              foilOverlayStyle,
             ]}
             pointerEvents={isRevealed ? 'none' : 'auto'}
             {...panResponder.panHandlers}
@@ -609,31 +616,21 @@ export const ChandDikhaScratchCard = forwardRef<any, ChandDikhaScratchCardProps>
                 </Text>
               </View>
             )}
-          </Animated.View>
+          </Reanimated.View>
 
           {/* Celebratory Banner on Successful Moon Sighting */}
           {isRevealed && (
-            <Animated.View
+            <Reanimated.View
               style={[
                 styles.darshanBanner,
-                {
-                  opacity: celebrateAnim,
-                  transform: [
-                    {
-                      translateY: celebrateAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [-25, 0],
-                      }),
-                    },
-                  ],
-                },
+                celebrateBannerStyle,
               ]}
               pointerEvents="none"
             >
               <Text style={styles.darshanBannerText}>
                 🌕 चाँद दिख गया! दर्शन सम्पूर्ण 🌕
               </Text>
-            </Animated.View>
+            </Reanimated.View>
           )}
         </View>
 

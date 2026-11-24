@@ -1,6 +1,7 @@
 // accessibility: placeholder
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, FlatList, ActivityIndicator, Image, Alert, Share, Platform } from 'react-native';
+import Animated from 'react-native-reanimated';
 import * as Linking from 'expo-linking';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -176,9 +177,10 @@ export default function SharePostModal({ visible, onClose, post, onShareExternal
             {loading ? (
               <ActivityIndicator color={COLORS.primary} style={{ marginTop: 20 }} />
             ) : (
-              <FlatList
+              <Animated.FlatList
                 horizontal
                 showsHorizontalScrollIndicator={false}
+                scrollEventThrottle={16}
                 data={conversations}
                 extraData={sharingTo}
                 keyExtractor={(item, index) => getConversationKey(item, index)}

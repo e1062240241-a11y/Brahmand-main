@@ -1,4 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  withSequence,
+  withDelay,
+  runOnJS,
+} from 'react-native-reanimated';
 import {
   View,
   ScrollView,
@@ -11,7 +20,6 @@ import {
   Platform,
   ActivityIndicator,
   StyleSheet,
-  Animated,
   PanResponder,
   Alert,
   AppState,
@@ -290,6 +298,77 @@ const ReelProgressBar = React.memo(({ player, isActive, screenSize }: any) => {
 });
 ReelProgressBar.displayName = 'ReelProgressBar';
 
+const ReanimatedInstagramHeart = React.memo(({
+  heart,
+  onComplete,
+}: {
+  heart: { id: string; x: number; y: number; rotation: number };
+  onComplete: (id: string) => void;
+}) => {
+  const scale = useSharedValue(0);
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(0);
+
+  useEffect(() => {
+    scale.value = withSequence(
+      withSpring(1.2, { damping: 10, stiffness: 260 }),
+      withTiming(1.35, { duration: 180 })
+    );
+    opacity.value = withSequence(
+      withTiming(1, { duration: 50 }),
+      withTiming(0, { duration: 200 }, (finished) => {
+        if (finished) {
+          runOnJS(onComplete)(heart.id);
+        }
+      })
+    );
+    translateY.value = withTiming(-95, { duration: 300 });
+  }, [heart.id, onComplete]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: translateY.value },
+      { scale: scale.value },
+      { rotate: `${heart.rotation}deg` },
+    ],
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        {
+          position: 'absolute',
+          left: heart.x - 45,
+          top: heart.y - 45,
+          width: 90,
+          height: 90,
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 99999,
+        },
+        animatedStyle,
+      ]}
+      pointerEvents="none"
+    >
+      <View
+        style={{
+          justifyContent: 'center',
+          alignItems: 'center',
+          shadowColor: '#FF2D55',
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: 0.8,
+          shadowRadius: 12,
+          elevation: 10,
+        }}
+      >
+        <Ionicons name="heart" size={92} color="#FFFFFF" style={{ position: 'absolute' }} />
+        <Ionicons name="heart" size={82} color="#FF2D55" style={{ position: 'absolute' }} />
+      </View>
+    </Reanimated.View>
+  );
+});
+
 const ReelVideoItem = React.memo(({
   post,
   isActive,
@@ -317,7 +396,12 @@ const ReelVideoItem = React.memo(({
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(true);
   const [showSpinner, setShowSpinner] = useState(false);
-  const playPauseAnim = useRef(new Animated.Value(0)).current;
+  const playPauseScale = useSharedValue(0);
+  const playPauseOpacity = useSharedValue(0);
+  const playPauseAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: playPauseScale.value }],
+    opacity: playPauseOpacity.value,
+  }));
   // OPT-7: removed localPost mirror state — read directly from post prop
   const videoRef = useRef<any>(null);
   const filterName = post?.filter_name || post?.metadata?.filter_name || 'Normal';
@@ -337,41 +421,24 @@ const ReelVideoItem = React.memo(({
     id: string;
     x: number;
     y: number;
-    rotation: string;
-    scale: Animated.Value;
-    opacity: Animated.Value;
-    translateY: Animated.Value;
+    rotation: number;
   }
 
   const [instagramHearts, setInstagramHearts] = useState<InstagramHeartItem[]>([]);
 
-  // ponytail: rapid instagram double-tap pink heart pop animation
+  const removeInstagramHeart = useCallback((id: string) => {
+    setInstagramHearts(prev => prev.filter(h => h.id !== id));
+  }, []);
+
+  // ponytail: rapid instagram double-tap pink heart pop animation on UI thread via Reanimated
   const triggerInstagramHeart = (_tapX?: number, _tapY?: number) => {
     const id = `${Date.now()}-${Math.random()}`;
     const x = SCREEN_WIDTH / 2;
     const y = SCREEN_HEIGHT / 2;
-    const rotation = `${(Math.random() - 0.5) * 30}deg`;
+    const rotation = (Math.random() - 0.5) * 30;
 
-    const scale = new Animated.Value(0);
-    const opacity = new Animated.Value(0);
-    const translateY = new Animated.Value(0);
-
-    const newHeart: InstagramHeartItem = { id, x, y, rotation, scale, opacity, translateY };
+    const newHeart: InstagramHeartItem = { id, x, y, rotation };
     setInstagramHearts(prev => [...prev, newHeart]);
-
-    Animated.parallel([
-      Animated.sequence([
-        Animated.spring(scale, { toValue: 1.2, friction: 3, tension: 260, useNativeDriver: true }),
-        Animated.timing(scale, { toValue: 1.35, duration: 180, useNativeDriver: true }),
-      ]),
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 50, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0, duration: 200, delay: 50, useNativeDriver: true }),
-      ]),
-      Animated.timing(translateY, { toValue: -95, duration: 300, useNativeDriver: true }),
-    ]).start(() => {
-      setInstagramHearts(prev => prev.filter(h => h.id !== id));
-    });
   };
 
   const handleDoubleTapLike = (tapX?: number, tapY?: number) => {
@@ -660,11 +727,17 @@ const ReelVideoItem = React.memo(({
         if (Date.now() - lastTapRef.current >= DOUBLE_TAP_DELAY && lastTapRef.current !== 0) {
           setIsPaused((prev: boolean) => !prev);
           setShowPlayPause(true);
-          playPauseAnim.setValue(0.8);
-          Animated.sequence([
-            Animated.spring(playPauseAnim, { toValue: 1, useNativeDriver: true, friction: 4 }),
-            Animated.timing(playPauseAnim, { toValue: 0, duration: 600, delay: 200, useNativeDriver: true }),
-          ]).start(() => setShowPlayPause(false));
+          playPauseScale.value = 0.8;
+          playPauseOpacity.value = 1;
+          playPauseScale.value = withSpring(1, { damping: 15, stiffness: 200 });
+          playPauseOpacity.value = withDelay(
+            200,
+            withTiming(0, { duration: 600 }, (finished) => {
+              if (finished) {
+                runOnJS(setShowPlayPause)(false);
+              }
+            })
+          );
         }
       }, DOUBLE_TAP_DELAY);
     }
@@ -820,62 +893,35 @@ const ReelVideoItem = React.memo(({
 
       {/* Play/Pause animation */}
       {showPlayPause && isVideo && (
-        <Animated.View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            justifyContent: 'center',
-            alignItems: 'center',
-            transform: [{ scale: playPauseAnim }],
-            opacity: playPauseAnim,
-            pointerEvents: 'none',
-            zIndex: 30,
-          }}
+        <Reanimated.View
+          style={[
+            {
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              justifyContent: 'center',
+              alignItems: 'center',
+              pointerEvents: 'none',
+              zIndex: 30,
+            },
+            playPauseAnimStyle,
+          ]}
         >
           <View style={{ width: 70, height: 70, borderRadius: 35, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
             <Ionicons name={isPaused ? 'play' : 'pause'} size={48} color="#FFF" />
           </View>
-        </Animated.View>
+        </Reanimated.View>
       )}
 
-      {/* Instagram Double Tap Pink Hearts */}
+      {/* Instagram Double Tap Pink Hearts on UI Thread via Reanimated */}
       {instagramHearts.map(heart => (
-        <Animated.View
+        <ReanimatedInstagramHeart
           key={heart.id}
-          style={{
-            position: 'absolute',
-            left: heart.x - 45,
-            top: heart.y - 45,
-            width: 90,
-            height: 90,
-            justifyContent: 'center',
-            alignItems: 'center',
-            zIndex: 99999,
-            transform: [
-              { translateY: heart.translateY },
-              { scale: heart.scale },
-              { rotate: heart.rotation },
-            ],
-            opacity: heart.opacity,
-          }}
-          pointerEvents="none"
-        >
-          <View style={{
-            justifyContent: 'center',
-            alignItems: 'center',
-            shadowColor: '#FF2D55',
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.8,
-            shadowRadius: 12,
-            elevation: 10,
-          }}>
-            <Ionicons name="heart" size={92} color="#FFFFFF" style={{ position: 'absolute' }} />
-            <Ionicons name="heart" size={82} color="#FF2D55" style={{ position: 'absolute' }} />
-          </View>
-        </Animated.View>
+          heart={heart}
+          onComplete={removeInstagramHeart}
+        />
       ))}
 
       {/* Speed badge */}
@@ -1777,7 +1823,10 @@ export const ReelViewer = ({ isVisible, initialPost, onClose, onLike, onComment,
     }
   };
   const loadMoreRef = useRef<() => void>(() => { });
-  const swipeTranslateX = useRef(new Animated.Value(0)).current;
+  const swipeTranslateX = useSharedValue(0);
+  const swipeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeTranslateX.value }],
+  }));
   const swipeStartX = useRef(0);
 
   const swipePan = useRef(
@@ -1788,39 +1837,31 @@ export const ReelViewer = ({ isVisible, initialPost, onClose, onLike, onComment,
       },
       onPanResponderGrant: () => {
         swipeStartX.current = 0;
-        swipeTranslateX.setOffset(0);
-        swipeTranslateX.setValue(0);
+        swipeTranslateX.value = 0;
       },
       onPanResponderMove: (_, g) => {
-        swipeTranslateX.setValue(g.dx);
+        swipeTranslateX.value = g.dx;
       },
       onPanResponderRelease: (_, g) => {
         const winWidth = Dimensions.get('window').width;
-        swipeTranslateX.flattenOffset();
         if (g.dx > winWidth * 0.3) {
-          Animated.timing(swipeTranslateX, {
-            toValue: winWidth,
-            duration: 200,
-            useNativeDriver: true,
-          }).start(() => {
-            callbacksRef.current.onClose?.();
+          swipeTranslateX.value = withTiming(winWidth, { duration: 200 }, (finished) => {
+            if (finished && callbacksRef.current.onClose) {
+              runOnJS(callbacksRef.current.onClose)();
+            }
           });
         } else if (g.dx < -winWidth * 0.3) {
-          Animated.timing(swipeTranslateX, {
-            toValue: -winWidth,
-            duration: 200,
-            useNativeDriver: true,
-          }).start(() => {
-            swipeTranslateX.setValue(0);
-            if (callbacksRef.current.onClose) callbacksRef.current.onClose();
-            router.push('/(tabs)/messages');
+          swipeTranslateX.value = withTiming(-winWidth, { duration: 200 }, (finished) => {
+            if (finished) {
+              swipeTranslateX.value = 0;
+              if (callbacksRef.current.onClose) {
+                runOnJS(callbacksRef.current.onClose)();
+              }
+              runOnJS(router.push)('/(tabs)/messages');
+            }
           });
         } else {
-          Animated.spring(swipeTranslateX, {
-            toValue: 0,
-            useNativeDriver: true,
-            friction: 7,
-          }).start();
+          swipeTranslateX.value = withSpring(0, { damping: 20, stiffness: 200 });
         }
       },
     })
@@ -2229,8 +2270,8 @@ export const ReelViewer = ({ isVisible, initialPost, onClose, onLike, onComment,
       statusBarTranslucent={true}
     >
       <View style={{ flex: 1 }}>
-        <Animated.View
-          style={{ flex: 1, backgroundColor: '#000', transform: [{ translateX: swipeTranslateX }] }}
+        <Reanimated.View
+          style={[{ flex: 1, backgroundColor: '#000' }, swipeAnimatedStyle]}
           {...swipePan.panHandlers}
         >
           <FlatList
@@ -2272,7 +2313,7 @@ export const ReelViewer = ({ isVisible, initialPost, onClose, onLike, onComment,
               ) : null
             }
           />
-        </Animated.View>
+        </Reanimated.View>
 
         {/* Local Share Modal */}
         {selectedPost && (

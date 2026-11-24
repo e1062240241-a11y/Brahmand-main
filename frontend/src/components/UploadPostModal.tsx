@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from "react";
+import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
 // Touch file to force Metro bundler rebuild after correcting JSX tags
 import {
   Modal,
@@ -10,13 +10,19 @@ import {
   TouchableOpacity,
   View,
   Dimensions,
-  Animated,
   SafeAreaView,
   KeyboardAvoidingView,
-  PanResponder,
   ScrollView,
   Image as RNImage
 } from "react-native";
+import { GestureDetector, Gesture } from "react-native-gesture-handler";
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  runOnJS,
+} from "react-native-reanimated";
 import { Image } from "expo-image";
 import { getSafeImagePicker } from "../utils/safeImagePicker";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
@@ -121,20 +127,15 @@ const UploadingProgress = React.memo(({
   isCompressing: boolean;
   t: any;
 }) => {
-  const progressAnim = useRef(new Animated.Value(0)).current;
+  const progressAnim = useSharedValue(0);
 
   useEffect(() => {
-    Animated.timing(progressAnim, {
-      toValue: uploadProgress,
-      duration: 150,
-      useNativeDriver: false,
-    }).start();
+    progressAnim.value = withTiming(uploadProgress, { duration: 150 });
   }, [uploadProgress]);
 
-  const progressWidth = progressAnim.interpolate({
-    inputRange: [0, 100],
-    outputRange: ["0%", "100%"],
-  });
+  const progressStyle = useAnimatedStyle(() => ({
+    width: `${progressAnim.value}%`,
+  }));
 
   return (
     <View style={styles.uploadingContainer}>
@@ -162,8 +163,8 @@ const UploadingProgress = React.memo(({
         </Text>
       </View>
       <View style={styles.progressBarBackground}>
-        <Animated.View
-          style={[styles.progressBarFill, { width: progressWidth }]}
+        <Reanimated.View
+          style={[styles.progressBarFill, progressStyle]}
         />
       </View>
     </View>
@@ -382,23 +383,16 @@ export const UploadPostModal = ({
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [mutedAudio, setMutedAudio] = useState(false);
 
-  const btnScaleAnim = useRef(new Animated.Value(1)).current;
+  const btnScaleAnim = useSharedValue(1);
   const handleBtnPressIn = () => {
-    Animated.spring(btnScaleAnim, {
-      toValue: 1.1,
-      useNativeDriver: true,
-      friction: 4,
-      tension: 300,
-    }).start();
+    btnScaleAnim.value = withSpring(1.08, { damping: 10, stiffness: 350 });
   };
   const handleBtnPressOut = () => {
-    Animated.spring(btnScaleAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-      friction: 4,
-      tension: 300,
-    }).start();
+    btnScaleAnim.value = withSpring(1, { damping: 12, stiffness: 300 });
   };
+  const btnAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: btnScaleAnim.value }],
+  }));
 
   const videoPreviewStyle = useMemo(() => ({ width: "100%", height: "100%" }), []);
 
@@ -468,25 +462,20 @@ export const UploadPostModal = ({
   const [offsetYPercent, setOffsetYPercent] = useState<number>(0.5);
   const [scrollEnabled, setScrollEnabled] = useState<boolean>(true);
 
-  const dragX = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
-  const gridOpacity = useRef(new Animated.Value(0)).current;
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const gridOpacity = useSharedValue(0);
 
-  const currentDragX = useRef(0);
-  const currentDragY = useRef(0);
+  const previewTransformStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: dragX.value },
+      { translateY: dragY.value },
+    ],
+  }));
 
-  useEffect(() => {
-    const idX = dragX.addListener(({ value }) => {
-      currentDragX.current = value;
-    });
-    const idY = dragY.addListener(({ value }) => {
-      currentDragY.current = value;
-    });
-    return () => {
-      dragX.removeListener(idX);
-      dragY.removeListener(idY);
-    };
-  }, [dragX, dragY]);
+  const gridAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: gridOpacity.value,
+  }));
 
   const offsetXPercentRef = useRef(0.5);
   const offsetYPercentRef = useRef(0.5);
@@ -532,8 +521,8 @@ export const UploadPostModal = ({
     const initialY =
       imgHeight > previewHeight ? -0.5 * (imgHeight - previewHeight) : 0;
 
-    dragX.setValue(initialX);
-    dragY.setValue(initialY);
+    dragX.value = initialX;
+    dragY.value = initialY;
   }, [
     aspectRatioMode,
     selectedMedia,
@@ -544,87 +533,86 @@ export const UploadPostModal = ({
     previewHeight,
   ]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponderCapture: (evt, gestureState) => {
-        const currentW = imgWidthRef.current;
-        const currentH = imgHeightRef.current;
-        const currentPrevW = previewWidthRef.current;
-        const currentPrevH = previewHeightRef.current;
-        const canDrag = currentW > currentPrevW || currentH > currentPrevH;
-        return (
-          canDrag &&
-          (Math.abs(gestureState.dx) > 3 || Math.abs(gestureState.dy) > 3)
-        );
-      },
-      onPanResponderGrant: () => {
-        setScrollEnabled(false);
-        Animated.timing(gridOpacity, {
-          toValue: 1,
-          duration: 150,
-          useNativeDriver: true,
-        }).start();
-      },
-      onPanResponderMove: (evt, gestureState) => {
-        const currentW = imgWidthRef.current;
-        const currentH = imgHeightRef.current;
-        const currentPrevW = previewWidthRef.current;
-        const currentPrevH = previewHeightRef.current;
+  const startDragX = useSharedValue(0);
+  const startDragY = useSharedValue(0);
+  const sharedImgWidth = useSharedValue(imgWidth);
+  const sharedImgHeight = useSharedValue(imgHeight);
+  const sharedPreviewWidth = useSharedValue(previewWidth);
+  const sharedPreviewHeight = useSharedValue(previewHeight);
+
+  useEffect(() => {
+    sharedImgWidth.value = imgWidth;
+    sharedImgHeight.value = imgHeight;
+    sharedPreviewWidth.value = previewWidth;
+    sharedPreviewHeight.value = previewHeight;
+  }, [imgWidth, imgHeight, previewWidth, previewHeight]);
+
+  const updateOffsetsJS = useCallback((newXPercent: number, newYPercent: number) => {
+    if (newXPercent >= 0) {
+      offsetXPercentRef.current = newXPercent;
+      setOffsetXPercent(newXPercent);
+    }
+    if (newYPercent >= 0) {
+      offsetYPercentRef.current = newYPercent;
+      setOffsetYPercent(newYPercent);
+    }
+    setScrollEnabled(true);
+  }, []);
+
+  const panGesture = useMemo(() => {
+    return Gesture.Pan()
+      .onStart(() => {
+        'worklet';
+        startDragX.value = dragX.value;
+        startDragY.value = dragY.value;
+        runOnJS(setScrollEnabled)(false);
+        gridOpacity.value = withTiming(1, { duration: 150 });
+      })
+      .onUpdate((event) => {
+        'worklet';
+        const currentW = sharedImgWidth.value;
+        const currentH = sharedImgHeight.value;
+        const currentPrevW = sharedPreviewWidth.value;
+        const currentPrevH = sharedPreviewHeight.value;
 
         if (currentW > currentPrevW) {
           const maxDragX = currentW - currentPrevW;
-          const startX = -offsetXPercentRef.current * maxDragX;
-          const newX = Math.max(
-            -maxDragX,
-            Math.min(0, startX + gestureState.dx),
-          );
-          dragX.setValue(newX);
+          const newX = Math.max(-maxDragX, Math.min(0, startDragX.value + event.translationX));
+          dragX.value = newX;
         } else if (currentH > currentPrevH) {
           const maxDragY = currentH - currentPrevH;
-          const startY = -offsetYPercentRef.current * maxDragY;
-          const newY = Math.max(
-            -maxDragY,
-            Math.min(0, startY + gestureState.dy),
-          );
-          dragY.setValue(newY);
+          const newY = Math.max(-maxDragY, Math.min(0, startDragY.value + event.translationY));
+          dragY.value = newY;
         }
-      },
-      onPanResponderRelease: () => {
-        setScrollEnabled(true);
-        Animated.timing(gridOpacity, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }).start();
+      })
+      .onEnd(() => {
+        'worklet';
+        gridOpacity.value = withTiming(0, { duration: 200 });
 
-        const currentW = imgWidthRef.current;
-        const currentH = imgHeightRef.current;
-        const currentAvailW = previewWidthRef.current;
-        const currentPrevH = previewHeightRef.current;
+        const currentW = sharedImgWidth.value;
+        const currentH = sharedImgHeight.value;
+        const currentPrevW = sharedPreviewWidth.value;
+        const currentPrevH = sharedPreviewHeight.value;
 
-        if (currentW > currentAvailW) {
-          const maxDragX = currentW - currentAvailW;
-          offsetXPercentRef.current = -currentDragX.current / maxDragX;
-          setOffsetXPercent(offsetXPercentRef.current);
+        let computedXPercent = -1;
+        let computedYPercent = -1;
+
+        if (currentW > currentPrevW) {
+          const maxDragX = currentW - currentPrevW;
+          computedXPercent = -dragX.value / maxDragX;
         } else if (currentH > currentPrevH) {
           const maxDragY = currentH - currentPrevH;
-          offsetYPercentRef.current = -currentDragY.current / maxDragY;
-          setOffsetYPercent(offsetYPercentRef.current);
+          computedYPercent = -dragY.value / maxDragY;
         }
-      },
-      onPanResponderTerminate: () => {
-        setScrollEnabled(true);
-        Animated.timing(gridOpacity, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }).start();
-      },
-    }),
-  ).current;
+
+        runOnJS(updateOffsetsJS)(computedXPercent, computedYPercent);
+      })
+      .onFinalize(() => {
+        'worklet';
+        gridOpacity.value = withTiming(0, { duration: 200 });
+        runOnJS(setScrollEnabled)(true);
+      });
+  }, [updateOffsetsJS]);
 
   const isCroppedHorizontally = imgWidth > previewWidth;
   const isCroppedVertically = imgHeight > previewHeight;
@@ -1016,118 +1004,118 @@ export const UploadPostModal = ({
                     </Text>
                   </View>
                 ) : (
-                  <View
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      overflow: "hidden",
-                      backgroundColor: "#000",
-                      position: "relative",
-                    }}
-                    {...panResponder.panHandlers}
-                  >
-                    <Animated.View
-                      pointerEvents="none"
+                  <GestureDetector gesture={panGesture}>
+                    <View
                       style={{
-                        position: "absolute",
-                        left: 0,
-                        top: 0,
-                        width: imgWidth,
-                        height: imgHeight,
-                        transform: [
-                          { translateX: dragX },
-                          { translateY: dragY },
-                        ],
+                        width: "100%",
+                        height: "100%",
+                        overflow: "hidden",
+                        backgroundColor: "#000",
+                        position: "relative",
                       }}
                     >
-                      {selectedMedia.mediaType === "image" ? (
-                        <Image
-                          source={{ uri: selectedMedia.uri }}
-                          style={[
-                            { width: "100%", height: "100%" },
-                            getFilterStyle(selectedFilter),
-                          ]}
-                          contentFit="cover"
-                        />
-                      ) : Platform.OS === "web" ? (
-                        <video
-                          src={selectedMedia.uri}
-                          loop
-                          muted={mutedAudio}
-                          autoPlay
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                            ...getFilterStyle(selectedFilter),
-                          }}
-                        />
-                      ) : selectedMedia?.uri ? (
-                        <UploadVideoPreview
-                          uri={selectedMedia.uri}
-                          style={videoPreviewStyle}
-                          selectedFilter={selectedFilter}
-                          isMuted={mutedAudio}
-                        />
-                      ) : (
+                      <Reanimated.View
+                        pointerEvents="none"
+                        style={[
+                          {
+                            position: "absolute",
+                            left: 0,
+                            top: 0,
+                            width: imgWidth,
+                            height: imgHeight,
+                          },
+                          previewTransformStyle,
+                        ]}
+                      >
+                        {selectedMedia.mediaType === "image" ? (
+                          <Image
+                            source={{ uri: selectedMedia.uri }}
+                            style={[
+                              { width: "100%", height: "100%" },
+                              getFilterStyle(selectedFilter),
+                            ]}
+                            contentFit="cover"
+                          />
+                        ) : Platform.OS === "web" ? (
+                          <video
+                            src={selectedMedia.uri}
+                            loop
+                            muted={mutedAudio}
+                            autoPlay
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              ...getFilterStyle(selectedFilter),
+                            }}
+                          />
+                        ) : selectedMedia?.uri ? (
+                          <UploadVideoPreview
+                            uri={selectedMedia.uri}
+                            style={videoPreviewStyle}
+                            selectedFilter={selectedFilter}
+                            isMuted={mutedAudio}
+                          />
+                        ) : (
+                          <View
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              backgroundColor: "#000",
+                            }}
+                          />
+                        )}
+                      </Reanimated.View>
+                      {Platform.OS !== "web" && selectedFilter !== "Normal" && (
                         <View
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            backgroundColor: "#000",
-                          }}
+                          style={[
+                            StyleSheet.absoluteFill,
+                            getOverlayStyle(selectedFilter),
+                          ]}
+                          pointerEvents="none"
                         />
                       )}
-                    </Animated.View>
-                    {Platform.OS !== "web" && selectedFilter !== "Normal" && (
-                      <View
-                        style={[
-                          StyleSheet.absoluteFill,
-                          getOverlayStyle(selectedFilter),
-                        ]}
-                        pointerEvents="none"
-                      />
-                    )}
 
-                    {/* Rule of Thirds Grid Overlay (Fades in on drag) */}
-                    <Animated.View
-                      style={[styles.gridOverlay, { opacity: gridOpacity }]}
-                      pointerEvents="none"
-                    >
-                      <View style={styles.gridRow}>
-                        <View style={styles.gridCell} />
-                        <View
-                          style={[
-                            styles.gridCell,
-                            styles.gridCellMiddleHorizontal,
-                          ]}
-                        />
-                        <View style={styles.gridCell} />
-                      </View>
-                      <View
-                        style={[styles.gridRow, styles.gridRowMiddleVertical]}
+                      {/* Rule of Thirds Grid Overlay (Fades in on drag) */}
+                      <Reanimated.View
+                        style={[styles.gridOverlay, gridAnimatedStyle]}
+                        pointerEvents="none"
                       >
-                        <View style={styles.gridCell} />
+                        <View style={styles.gridRow}>
+                          <View style={styles.gridCell} />
+                          <View
+                            style={[
+                              styles.gridCell,
+                              styles.gridCellMiddleHorizontal,
+                            ]}
+                          />
+                          <View style={styles.gridCell} />
+                        </View>
                         <View
-                          style={[
-                            styles.gridCell,
-                            styles.gridCellMiddleHorizontal,
-                          ]}
-                        />
-                        <View style={styles.gridCell} />
-                      </View>
-                      <View style={styles.gridRow}>
-                        <View style={styles.gridCell} />
-                        <View
-                          style={[
-                            styles.gridCell,
-                            styles.gridCellMiddleHorizontal,
-                          ]}
-                        />
-                        <View style={styles.gridCell} />
-                      </View>
-                    </Animated.View>
-                  </View>
+                          style={[styles.gridRow, styles.gridRowMiddleVertical]}
+                        >
+                          <View style={styles.gridCell} />
+                          <View
+                            style={[
+                              styles.gridCell,
+                              styles.gridCellMiddleHorizontal,
+                            ]}
+                          />
+                          <View style={styles.gridCell} />
+                        </View>
+                        <View style={styles.gridRow}>
+                          <View style={styles.gridCell} />
+                          <View
+                            style={[
+                              styles.gridCell,
+                              styles.gridCellMiddleHorizontal,
+                            ]}
+                          />
+                          <View style={styles.gridCell} />
+                        </View>
+                      </Reanimated.View>
+                    </View>
+                  </GestureDetector>
                 )}
 
                 {selectedMedia && (
@@ -1383,7 +1371,7 @@ export const UploadPostModal = ({
                     {t("language") === "hi" ? "ड्राफ्ट सहेजें" : "Save Draft"}
                   </Text>
                 </TouchableOpacity>
-                <Animated.View style={[{ flex: 2 }, { transform: [{ scale: btnScaleAnim }] }]}>
+                <Reanimated.View style={[{ flex: 2 }, btnAnimatedStyle]}>
                   <TouchableOpacity
                     style={[
                       styles.submitBtn,
@@ -1413,7 +1401,7 @@ export const UploadPostModal = ({
                       </Text>
                     )}
                   </TouchableOpacity>
-                </Animated.View>
+                </Reanimated.View>
               </View>
             )}
           </View>

@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   View,
-  ScrollView,
   Text,
   StyleSheet,
   Alert,
@@ -9,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -310,9 +310,10 @@ const FestivalDetailPage: React.FC = () => {
       </View>
 
       {/* Main Festival Detail Card */}
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -327,7 +328,7 @@ const FestivalDetailPage: React.FC = () => {
           onBack={handleBackPress}
           onGuidePress={handleGuidePress}
         />
-      </ScrollView>
+      </Animated.ScrollView>
     </SafeAreaView>
   );
 };

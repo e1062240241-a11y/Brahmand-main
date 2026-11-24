@@ -1312,9 +1312,10 @@ export default function RootLayout() {
         <MuteProvider>
           <Stack screenOptions={{
             headerShown: false,
-            animation: 'ios_from_right',
+            animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
             animationMatchesGesture: true,
             gestureEnabled: true,
+            fullScreenGestureEnabled: Platform.OS === 'ios',
             gestureDirection: 'horizontal',
             freezeOnBlur: true,
             contentStyle: { backgroundColor: COLORS.background }
@@ -1439,7 +1440,7 @@ export default function RootLayout() {
               key="dm/[conversationId]"
               name="dm/[conversationId]"
               options={{
-                animation: 'ios_from_right',
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
                 animationMatchesGesture: true,
                 gestureEnabled: true,
                 gestureDirection: 'horizontal',
@@ -1449,7 +1450,7 @@ export default function RootLayout() {
               key="temple/[id]"
               name="temple/[id]"
               options={{
-                animation: 'ios_from_right',
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
                 animationMatchesGesture: true,
                 gestureEnabled: true,
                 gestureDirection: 'horizontal',
@@ -1459,7 +1460,7 @@ export default function RootLayout() {
               key="post/[id]"
               name="post/[id]"
               options={{
-                animation: 'ios_from_right',
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
                 animationMatchesGesture: true,
                 gestureEnabled: true,
                 gestureDirection: 'horizontal',
@@ -1476,21 +1477,139 @@ export default function RootLayout() {
               key="festivals"
               name="festivals"
               options={{
-                animation: 'ios_from_right', animationMatchesGesture: true,
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right', animationMatchesGesture: true,
               }}
             />
             <Stack.Screen
               key="festival-detail"
               name="festival-detail"
               options={{
-                animation: 'ios_from_right', animationMatchesGesture: true,
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right', animationMatchesGesture: true,
               }}
             />
             <Stack.Screen
               key="festival-section-detail"
               name="festival-section-detail"
               options={{
-                animation: 'ios_from_right', animationMatchesGesture: true,
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right', animationMatchesGesture: true,
+              }}
+            />
+            <Stack.Screen
+              key="settings/location"
+              name="settings/location"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="settings/notifications"
+              name="settings/notifications"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="settings/privacy"
+              name="settings/privacy"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="settings/blocked"
+              name="settings/blocked"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="settings/about"
+              name="settings/about"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="settings/guidelines"
+              name="settings/guidelines"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="passport/index"
+              name="passport/index"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="passport/inner"
+              name="passport/inner"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="passport/timeline"
+              name="passport/timeline"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="chat/[type]/[id]"
+              name="chat/[type]/[id]"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="library/katha"
+              name="library/katha"
+              options={{
+                animation: 'slide_from_bottom',
+                gestureDirection: 'vertical',
+                animationMatchesGesture: true,
+              }}
+            />
+            <Stack.Screen
+              key="library/bhagavad-gita-3d"
+              name="library/bhagavad-gita-3d"
+              options={{
+                animation: 'slide_from_bottom',
+                gestureDirection: 'vertical',
+                animationMatchesGesture: true,
               }}
             />
             {/* Other standard stack navigations will inherit default ios sliding */}

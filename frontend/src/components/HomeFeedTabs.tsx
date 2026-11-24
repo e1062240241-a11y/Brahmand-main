@@ -1,5 +1,11 @@
-import React, { useCallback } from 'react';
-import { StyleSheet, Text, Pressable, View, Platform } from 'react-native';
+import React, { useCallback, useEffect } from 'react';
+import { StyleSheet, Text, Pressable, View, Platform, LayoutChangeEvent } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  interpolate,
+} from 'react-native-reanimated';
 import { useTranslation } from '../utils/i18n';
 
 export const HOME_FEED_TABS_HEIGHT = 52;
@@ -14,15 +20,35 @@ const ANDROID_RIPPLE_CONFIG = { color: 'rgba(255, 107, 0, 0.15)', borderless: fa
 /**
  * HomeFeedTabs
  *
- * 🎨 Varnish Optimization:
- * 1. Extracted module-level ANDROID_RIPPLE_CONFIG to eliminate object allocation on every render pass.
- * 2. Moved pressed style object `{ opacity: 0.7 }` into StyleSheet.create (`styles.iosPressed`).
- * 3. Wrapped tab change handlers in `useCallback` (`handleForYou`, `handleFollowing`, `handleTrending`) to preserve stable callback references across re-renders.
- * 4. Extracted language check to `isHindi` boolean outside pressable map expressions.
+ * Runs tab indicator sliding completely on the UI thread via Reanimated!
  */
 const HomeFeedTabs = React.memo(function HomeFeedTabs({ activeTab, onTabChange }: HomeFeedTabsProps) {
   const { t } = useTranslation();
   const isHindi = t('language') === 'hi';
+
+  const tabIndex = activeTab === 'following' ? 1 : activeTab === 'trending' ? 2 : 0;
+  const activeTabAnim = useSharedValue(tabIndex);
+  const containerWidth = useSharedValue(0);
+
+  useEffect(() => {
+    activeTabAnim.value = withSpring(tabIndex, {
+      damping: 18,
+      stiffness: 140,
+    });
+  }, [tabIndex, activeTabAnim]);
+
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    containerWidth.value = e.nativeEvent.layout.width;
+  }, [containerWidth]);
+
+  const indicatorStyle = useAnimatedStyle(() => {
+    const tabW = containerWidth.value / 3;
+    const translateX = activeTabAnim.value * tabW;
+    return {
+      width: tabW > 0 ? tabW : '33.333%',
+      transform: [{ translateX }],
+    };
+  });
 
   const handleForYou = useCallback(() => {
     onTabChange('for_you');
@@ -37,13 +63,12 @@ const HomeFeedTabs = React.memo(function HomeFeedTabs({ activeTab, onTabChange }
   }, [onTabChange]);
 
   return (
-    <View style={styles.feedTabs} accessibilityRole="tablist">
+    <View style={styles.feedTabs} accessibilityRole="tablist" onLayout={onLayout}>
       <Pressable
         accessibilityRole="tab"
         accessibilityState={{ selected: activeTab === 'for_you' }}
         style={({ pressed }) => [
           styles.tabBtn,
-          activeTab === 'for_you' && styles.activeTabBtn,
           pressed && Platform.OS === 'ios' && styles.iosPressed,
         ]}
         android_ripple={ANDROID_RIPPLE_CONFIG}
@@ -59,7 +84,6 @@ const HomeFeedTabs = React.memo(function HomeFeedTabs({ activeTab, onTabChange }
         accessibilityState={{ selected: activeTab === 'following' }}
         style={({ pressed }) => [
           styles.tabBtn,
-          activeTab === 'following' && styles.activeTabBtn,
           pressed && Platform.OS === 'ios' && styles.iosPressed,
         ]}
         android_ripple={ANDROID_RIPPLE_CONFIG}
@@ -75,7 +99,6 @@ const HomeFeedTabs = React.memo(function HomeFeedTabs({ activeTab, onTabChange }
         accessibilityState={{ selected: activeTab === 'trending' }}
         style={({ pressed }) => [
           styles.tabBtn,
-          activeTab === 'trending' && styles.activeTabBtn,
           pressed && Platform.OS === 'ios' && styles.iosPressed,
         ]}
         android_ripple={ANDROID_RIPPLE_CONFIG}
@@ -86,6 +109,8 @@ const HomeFeedTabs = React.memo(function HomeFeedTabs({ activeTab, onTabChange }
         </Text>
       </Pressable>
 
+      {/* Reanimated Indicator bar on UI thread */}
+      <Reanimated.View style={[styles.indicator, indicatorStyle]} pointerEvents="none" />
     </View>
   );
 });
@@ -98,6 +123,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#F0F0F0',
+    position: 'relative',
   },
   tabBtn: {
     flex: 1,
@@ -105,9 +131,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  activeTabBtn: {
-    borderBottomWidth: 3,
-    borderBottomColor: '#FF6B00',
+  indicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    height: 3,
+    backgroundColor: '#FF6B00',
+    borderRadius: 1.5,
   },
   iosPressed: {
     opacity: 0.7,

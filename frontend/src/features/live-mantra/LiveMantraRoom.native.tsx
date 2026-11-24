@@ -4,7 +4,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets , SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Animated,
   Easing,
   Platform,
   StyleSheet,
@@ -14,6 +13,19 @@ import {
   StatusBar,
   AppState,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withDelay,
+  interpolate,
+  Extrapolation,
+  Easing as ReanimatedEasing,
+  SharedValue,
+  runOnJS,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import { isWithinGayatriMantraWindow } from './schedule';
@@ -53,6 +65,98 @@ const TOTAL_MANTRA_DURATION = 29276;
 
 const BG_MUSIC = 'https://brahmandfeed23.b-cdn.net/audio/gayatri_mantra.m4a';
 
+const MantraWordItem = React.memo(({
+  word,
+  index,
+  activeIndexAnim,
+  isCurrent,
+}: {
+  word: string;
+  index: number;
+  activeIndexAnim: SharedValue<number>;
+  isCurrent: boolean;
+}) => {
+  const animatedWordStyle = useAnimatedStyle(() => {
+    'worklet';
+    const scale = interpolate(
+      activeIndexAnim.value,
+      [index - 0.8, index, index + 0.8],
+      [0.95, 1.18, 0.95],
+      Extrapolation.CLAMP
+    );
+    const opacity = interpolate(
+      activeIndexAnim.value,
+      [index - 0.8, index, index + 0.8],
+      [0.22, 1, 0.22],
+      Extrapolation.CLAMP
+    );
+    return {
+      transform: [{ scale }],
+      opacity,
+    };
+  });
+
+  return (
+    <Reanimated.Text
+      style={[
+        styles.mantraWord,
+        animatedWordStyle,
+        {
+          textShadowColor: isCurrent ? '#ffd770' : 'transparent',
+          textShadowRadius: isCurrent ? 24 : 0,
+        },
+      ]}
+    >
+      {word}
+    </Reanimated.Text>
+  );
+});
+
+const FloatingReactionItem = React.memo(({
+  emoji,
+  onComplete,
+}: {
+  emoji: string;
+  onComplete: () => void;
+}) => {
+  const anim = useSharedValue(0);
+
+  useEffect(() => {
+    anim.value = withTiming(
+      1,
+      { duration: 2500, easing: ReanimatedEasing.out(ReanimatedEasing.quad) },
+      (finished) => {
+        'worklet';
+        if (finished) {
+          runOnJS(onComplete)();
+        }
+      }
+    );
+  }, [anim, onComplete]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    const opacity = interpolate(anim.value, [0, 0.1, 0.8, 1], [0, 1, 1, 0], Extrapolation.CLAMP);
+    const translateY = interpolate(anim.value, [0, 1], [0, -300], Extrapolation.CLAMP);
+    const translateX = interpolate(anim.value, [0, 0.25, 0.5, 0.75, 1], [0, 15, -15, 10, 0], Extrapolation.CLAMP);
+    const scale = interpolate(anim.value, [0, 0.2], [0.6, 1.2], Extrapolation.CLAMP);
+
+    return {
+      opacity,
+      transform: [
+        { translateY },
+        { translateX },
+        { scale },
+      ],
+    };
+  });
+
+  return (
+    <Reanimated.Text style={[styles.floatingEmoji, animatedStyle]}>
+      {emoji}
+    </Reanimated.Text>
+  );
+});
 
 export const LiveMantraRoom = () => {
   useKeepAwake();
@@ -66,7 +170,7 @@ export const LiveMantraRoom = () => {
   const [isConnected, setIsConnected] = useState(false);
   const [participantLabel, setParticipantLabel] = useState('Joining room...');
   const [remotePeers, setRemotePeers] = useState<string[]>([]);
-  const [reactions, setReactions] = useState<{ id: number; emoji: string; anim: Animated.Value }[]>([]);
+  const [reactions, setReactions] = useState<{ id: number; emoji: string }[]>([]);
 
   const engine = useRef<IRtcEngine>(createAgoraRtcEngine());
   const agoraJoinedRef = useRef(false);
@@ -75,9 +179,9 @@ export const LiveMantraRoom = () => {
 
   const insets = useSafeAreaInsets();
   const streamIdRef = useRef<number | null>(null);
-  const activeIndexAnim = useRef(new Animated.Value(0)).current;
-  const glowOpacity = useRef(new Animated.Value(0.3)).current;
-  const upcomingFade = useRef(new Animated.Value(0)).current;
+  const activeIndexAnim = useSharedValue(0);
+  const glowOpacity = useSharedValue(0.3);
+  const upcomingFade = useSharedValue(0);
 
   const isMicEnabledRef = useRef(isMicEnabled);
   const micPermissionGrantedRef = useRef(micPermissionGranted);
@@ -345,24 +449,18 @@ export const LiveMantraRoom = () => {
 
   const addReaction = (emoji: string, broadcast = true) => {
     const id = Date.now() + Math.random();
-    const anim = new Animated.Value(0);
-    setReactions(prev => [...prev, { id, emoji, anim }]);
+    setReactions(prev => [...prev, { id, emoji }]);
     
     if (broadcast && streamIdRef.current !== null) {
       const message = JSON.stringify({ type: 'reaction', emoji });
       const data = new TextEncoder().encode(message);
       engine.current.sendStreamMessage(streamIdRef.current, data, data.length);
     }
-
-    Animated.timing(anim, {
-      toValue: 1,
-      duration: 2500,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start(() => {
-      setReactions(prev => prev.filter(r => r.id !== id));
-    });
   };
+
+  const removeReaction = useCallback((id: number) => {
+    setReactions(prev => prev.filter(r => r.id !== id));
+  }, []);
 
   useEffect(() => {
     isMicEnabledRef.current = isMicEnabled;
@@ -428,56 +526,42 @@ export const LiveMantraRoom = () => {
   }, [isMicEnabled, isConnected]);
 
   useEffect(() => {
-    const anim1 = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowOpacity, {
-          toValue: 0.9,
-          duration: 4000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(glowOpacity, {
-          toValue: 0.3,
-          duration: 4000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
+    glowOpacity.value = withRepeat(
+      withSequence(
+        withTiming(0.9, { duration: 4000, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withTiming(0.3, { duration: 4000, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) })
+      ),
+      -1,
+      true
     );
-    anim1.start();
-    return () => anim1.stop();
   }, [glowOpacity]);
 
   useEffect(() => {
-    const anim2 = Animated.loop(
-      Animated.sequence([
-        Animated.timing(upcomingFade, {
-          toValue: 1,
-          duration: 2200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(upcomingFade, {
-          toValue: 0,
-          duration: 2200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.delay(1600),
-      ])
+    upcomingFade.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2200, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withTiming(0, { duration: 2200, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withDelay(1600, withTiming(0, { duration: 10 }))
+      ),
+      -1,
+      false
     );
-    anim2.start();
-    return () => anim2.stop();
   }, [upcomingFade]);
 
   useEffect(() => {
-    Animated.timing(activeIndexAnim, {
-      toValue: currentIndex,
-      duration: 500, // Snappier transition
-      easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
-    }).start();
+    activeIndexAnim.value = withTiming(currentIndex, {
+      duration: 500,
+      easing: ReanimatedEasing.inOut(ReanimatedEasing.ease),
+    });
   }, [activeIndexAnim, currentIndex]);
+
+  const glowPulseStyle = useAnimatedStyle(() => ({
+    opacity: glowOpacity.value,
+  }));
+
+  const upcomingFadeStyle = useAnimatedStyle(() => ({
+    opacity: upcomingFade.value,
+  }));
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -557,63 +641,33 @@ export const LiveMantraRoom = () => {
 
         <View style={styles.centerContainer}>
           <View style={styles.glowRing}>
-            <Animated.View style={[styles.glowPulse, { opacity: glowOpacity }]} />
+            <Reanimated.View style={[styles.glowPulse, glowPulseStyle]} />
           </View>
 
           <View style={styles.mantraRow}>
-            {WORDS.map((word, index) => {
-              const scale = activeIndexAnim.interpolate({
-                inputRange: [index - 0.8, index, index + 0.8],
-                outputRange: [0.95, 1.18, 0.95],
-                extrapolate: 'clamp',
-              });
-              const opacity = activeIndexAnim.interpolate({
-                inputRange: [index - 0.8, index, index + 0.8],
-                outputRange: [0.22, 1, 0.22],
-                extrapolate: 'clamp',
-              });
-              return (
-                <Animated.Text
-                  key={`${word}-${index}`}
-                  style={[
-                    styles.mantraWord,
-                    {
-                      transform: [{ scale }],
-                      opacity,
-                      textShadowColor: index === currentIndex ? '#ffd770' : 'transparent',
-                      textShadowRadius: index === currentIndex ? 24 : 0,
-                    },
-                  ]}
-                >
-                  {word}
-                </Animated.Text>
-              );
-            })}
+            {WORDS.map((word, index) => (
+              <MantraWordItem
+                key={`${word}-${index}`}
+                word={word}
+                index={index}
+                activeIndexAnim={activeIndexAnim}
+                isCurrent={index === currentIndex}
+              />
+            ))}
           </View>
 
-          <Animated.View style={[styles.upcomingContainer, { opacity: upcomingFade }]}> 
+          <Reanimated.View style={[styles.upcomingContainer, upcomingFadeStyle]}> 
             <Text style={styles.upcomingLabel}>Upcoming Mantra</Text>
             <Text style={styles.upcomingText}>ॐ भूर्भुवः स्वः</Text>
-          </Animated.View>
+          </Reanimated.View>
 
           <View style={styles.reactionOverlay} pointerEvents="none">
             {reactions.map(r => (
-              <Animated.Text
+              <FloatingReactionItem
                 key={r.id}
-                style={[
-                  styles.floatingEmoji,
-                  {
-                    opacity: r.anim.interpolate({ inputRange: [0, 0.1, 0.8, 1], outputRange: [0, 1, 1, 0] }),
-                    transform: [
-                      { translateY: r.anim.interpolate({ inputRange: [0, 1], outputRange: [0, -300] }) },
-                      { translateX: r.anim.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, 15, -15, 10, 0] }) },
-                      { scale: r.anim.interpolate({ inputRange: [0, 0.2], outputRange: [0.6, 1.2], extrapolate: 'clamp' }) }
-                    ]
-                  }
-                ]}
-              >
-                {r.emoji}
-              </Animated.Text>
+                emoji={r.emoji}
+                onComplete={() => removeReaction(r.id)}
+              />
             ))}
           </View>
 

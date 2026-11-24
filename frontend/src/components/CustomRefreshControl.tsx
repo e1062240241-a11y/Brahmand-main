@@ -1,5 +1,14 @@
-import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, Animated, Easing, RefreshControl, Platform, Text, StyleProp, ViewStyle } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, StyleSheet, RefreshControl, Platform, Text, StyleProp, ViewStyle } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withSequence,
+  Easing,
+  interpolate,
+} from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
 // ---------------------------------------------------------------------------
@@ -15,8 +24,6 @@ export interface OmSpinnerProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// Memoized to prevent re-renders when parent lists/views update un-related state.
-// Lazy Animated.Value initialization prevents unnecessary object allocations on every render pass.
 export const OmSpinner: React.FC<OmSpinnerProps> = React.memo(({
   refreshing = true,
   size = 36,
@@ -35,88 +42,64 @@ export const OmSpinner: React.FC<OmSpinnerProps> = React.memo(({
       : 36;
   const activeRingColor = ringColor || color || '#FF7A00';
 
-  const rotateAnimRef = useRef<Animated.Value | null>(null);
-  if (!rotateAnimRef.current) {
-    rotateAnimRef.current = new Animated.Value(0);
-  }
-  const rotateAnim = rotateAnimRef.current;
-
-  const pulseAnimRef = useRef<Animated.Value | null>(null);
-  if (!pulseAnimRef.current) {
-    pulseAnimRef.current = new Animated.Value(1);
-  }
-  const pulseAnim = pulseAnimRef.current;
+  const rotateAnim = useSharedValue(0);
+  const pulseAnim = useSharedValue(1);
 
   // If pullProgress is provided and not actively refreshing
   const isPulling = !refreshing && typeof pullProgress === 'number' && pullProgress > 0;
   const isVisible = refreshing || isPulling;
 
   useEffect(() => {
-    let spinAnim: Animated.CompositeAnimation | null = null;
-    let breatheAnim: Animated.CompositeAnimation | null = null;
-
     if (refreshing) {
-      rotateAnim.setValue(0);
-      spinAnim = Animated.loop(
-        Animated.timing(rotateAnim, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.linear,
-          useNativeDriver: true,
-        })
+      rotateAnim.value = withRepeat(
+        withTiming(1, { duration: 850, easing: Easing.linear }),
+        -1,
+        false
       );
-      spinAnim.start();
 
-      pulseAnim.setValue(1);
-      breatheAnim = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.08,
-            duration: 550,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 0.94,
-            duration: 550,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ])
+      pulseAnim.value = withRepeat(
+        withSequence(
+          withTiming(1.08, { duration: 550, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.94, { duration: 550, easing: Easing.inOut(Easing.ease) })
+        ),
+        -1,
+        true
       );
-      breatheAnim.start();
     } else {
-      rotateAnim.setValue(0);
-      pulseAnim.setValue(1);
+      rotateAnim.value = 0;
+      pulseAnim.value = 1;
     }
-
-    return () => {
-      if (spinAnim) spinAnim.stop();
-      if (breatheAnim) breatheAnim.stop();
-    };
-  }, [refreshing, rotateAnim, pulseAnim]);
-
-  if (!isVisible) return null;
+  }, [refreshing]);
 
   const strokeWidth = numericSize <= 24 ? 1.8 : 2.5;
   const radius = Math.max(2, (numericSize - (strokeWidth * 2 + 2)) / 2);
 
-  // If refreshing, use active spinning loop
-  // If pulling down, rotate with pull progress (e.g. 0 -> 360 deg) and scale up
-  const dynamicRotate = isPulling
-    ? `${(pullProgress! * 360).toFixed(0)}deg`
-    : rotateAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '360deg'],
-      });
+  const containerAnimatedStyle = useAnimatedStyle(() => {
+    const opacity = isPulling ? Math.min(1, Math.max(0, pullProgress! * 1.2)) : 1;
+    const scale = isPulling ? Math.min(1, Math.max(0.1, pullProgress!)) : 1;
+    return {
+      opacity,
+      transform: [{ scale }],
+    };
+  });
 
-  const dynamicScale = isPulling
-    ? Math.min(1, Math.max(0.1, pullProgress!))
-    : pulseAnim;
+  const ringStyle = useAnimatedStyle(() => {
+    const rot = isPulling
+      ? `${(pullProgress! * 360).toFixed(0)}deg`
+      : `${interpolate(rotateAnim.value, [0, 1], [0, 360])}deg`;
+    return {
+      transform: [{ rotate: rot }],
+    };
+  });
 
-  const dynamicOpacity = isPulling
-    ? Math.min(1, Math.max(0, pullProgress! * 1.2))
-    : 1;
+  const centerOmStyle = useAnimatedStyle(() => {
+    const sc = isPulling ? 1 : pulseAnim.value;
+    return {
+      transform: [{ scale: sc }],
+    };
+  });
+
+  if (!isVisible) return null;
 
   return (
     <Animated.View
@@ -125,9 +108,8 @@ export const OmSpinner: React.FC<OmSpinnerProps> = React.memo(({
         {
           width: numericSize,
           height: numericSize,
-          opacity: dynamicOpacity,
-          transform: [{ scale: isPulling ? dynamicScale : 1 }],
         },
+        containerAnimatedStyle,
         style,
       ]}
     >
@@ -138,8 +120,8 @@ export const OmSpinner: React.FC<OmSpinnerProps> = React.memo(({
           {
             width: numericSize,
             height: numericSize,
-            transform: [{ rotate: dynamicRotate }],
           },
+          ringStyle,
         ]}
       >
         <Svg width={numericSize} height={numericSize} viewBox={`0 0 ${numericSize} ${numericSize}`}>
@@ -168,7 +150,7 @@ export const OmSpinner: React.FC<OmSpinnerProps> = React.memo(({
       </Animated.View>
 
       {/* Center ॐ */}
-      <Animated.View style={{ transform: [{ scale: isPulling ? 1 : pulseAnim }] }}>
+      <Animated.View style={centerOmStyle}>
         <Text
           style={[
             styles.omText,

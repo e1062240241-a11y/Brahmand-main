@@ -14,13 +14,22 @@ import {
   Platform,
   TextInput,
   Image,
-  Animated,
   Dimensions,
   Linking,
   InteractionManager,
   Keyboard,
-  Easing,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  interpolate,
+  Extrapolation,
+  Easing,
+  scrollTo,
+  useAnimatedRef,
+} from 'react-native-reanimated';
 import { OmSpinner, OmRefreshControl } from '../../src/components/CustomRefreshControl';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -209,26 +218,16 @@ function MessagesScreen({
   const [activeTopTab, setActiveTopTab] = useState<'Community' | 'Private Chat'>('Community');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const searchInputRef = useRef<TextInput>(null);
-  const segmentAnim = useRef(new Animated.Value(0)).current;
+  const segmentAnim = useSharedValue(0);
   const [refreshing, setRefreshing] = useState(false);
-  const androidRefreshAnim = useRef(new Animated.Value(0)).current;
+  const androidRefreshAnim = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       if (refreshing) {
-        Animated.spring(androidRefreshAnim, {
-          toValue: 1,
-          friction: 8,
-          tension: 40,
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withSpring(1, { damping: 12, stiffness: 80 });
       } else {
-        Animated.timing(androidRefreshAnim, {
-          toValue: 0,
-          duration: 250,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withTiming(0, { duration: 250, easing: Easing.out(Easing.ease) });
       }
     }
   }, [refreshing, androidRefreshAnim]);
@@ -236,17 +235,37 @@ function MessagesScreen({
   const handleTabSwitch = (tab: 'Community' | 'Private Chat') => {
     if (tab === activeTopTab) return;
     setActiveTopTab(tab);
-    Animated.spring(segmentAnim, {
-      toValue: tab === 'Community' ? 0 : 1,
-      useNativeDriver: true,
-      tension: 80,
-      friction: 12,
-    }).start();
+    segmentAnim.value = withSpring(tab === 'Community' ? 0 : 1, {
+      damping: 24,
+      stiffness: 220,
+      mass: 0.8,
+      overshootClamping: true,
+    });
   };
+
+  const segmentThumbStyle = useAnimatedStyle(() => {
+    'worklet';
+    const targetOffset = (width - 32 - 8) / 2;
+    return {
+      transform: [{
+        translateX: interpolate(
+          segmentAnim.value,
+          [0, 1],
+          [0, targetOffset],
+          Extrapolation.CLAMP
+        ),
+      }],
+    };
+  });
+
+  const androidRefreshStyle = useAnimatedStyle(() => ({
+    height: interpolate(androidRefreshAnim.value, [0, 1], [0, 52]),
+    opacity: interpolate(androidRefreshAnim.value, [0, 0.4, 1], [0, 0.5, 1]),
+  }));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeRequestIndex, setActiveRequestIndex] = useState(0);
-  const activeRequestScrollRef = useRef<ScrollView>(null);
+  const activeRequestScrollRef = useAnimatedRef<Reanimated.ScrollView>();
 
   const [apiCommunities, setApiCommunities] = useState<any[]>([]);
   const [apiCircles, setApiCircles] = useState<any[]>([]);
@@ -410,7 +429,25 @@ function MessagesScreen({
   const [selectedRequest, setSelectedRequest] = useState<CommunityRequest | null>(null);
   const [hierarchyExpanded, setHierarchyExpanded] = useState(false);
   const [hierarchyChildHeight, setHierarchyChildHeight] = useState(176);
-  const hierarchyExpandAnim = useRef(new Animated.Value(0)).current;
+  const hierarchyExpandAnim = useSharedValue(0);
+
+  const hierarchyChevronStyle = useAnimatedStyle(() => ({
+    transform: [{
+      rotate: `${interpolate(hierarchyExpandAnim.value, [0, 1], [0, 180])}deg`,
+    }],
+  }));
+
+  const hierarchyContainerStyle = useAnimatedStyle(() => ({
+    maxHeight: interpolate(hierarchyExpandAnim.value, [0, 1], [0, hierarchyChildHeight]),
+    opacity: interpolate(hierarchyExpandAnim.value, [0, 0.35, 1], [0, 0.4, 1]),
+    overflow: 'hidden' as const,
+  }));
+
+  const hierarchyInnerStyle = useAnimatedStyle(() => ({
+    transform: [{
+      translateY: interpolate(hierarchyExpandAnim.value, [0, 1], [-10, 0]),
+    }],
+  }));
 
   const getUrgencyBadgeStyle = (level: string) => {
     const lvl = (level || '').toLowerCase();
@@ -760,12 +797,10 @@ function MessagesScreen({
   const toggleHierarchyExpand = () => {
     const nextExpanded = !hierarchyExpanded;
     setHierarchyExpanded(nextExpanded);
-    Animated.spring(hierarchyExpandAnim, {
-      toValue: nextExpanded ? 1 : 0,
-      useNativeDriver: false,
-      tension: 72,
-      friction: 12,
-    }).start();
+    hierarchyExpandAnim.value = withSpring(nextExpanded ? 1 : 0, {
+      damping: 14,
+      stiffness: 90,
+    });
   };
 
   const renderMedalIcon = () => (
@@ -822,22 +857,6 @@ function MessagesScreen({
   const renderHierarchyAccordion = (cityItem: Community, state?: Community, national?: Community) => {
     const cityFigma = getCommunityFigmaDetails(cityItem);
     const hasChildren = !!(state || national);
-    const chevronRotate = hierarchyExpandAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: ['0deg', '180deg'],
-    });
-    const childrenMaxHeight = hierarchyExpandAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0, hierarchyChildHeight],
-    });
-    const childrenOpacity = hierarchyExpandAnim.interpolate({
-      inputRange: [0, 0.35, 1],
-      outputRange: [0, 0.4, 1],
-    });
-    const childrenTranslateY = hierarchyExpandAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [-10, 0],
-    });
 
     return (
       <View style={[styles.hierarchyModule, hierarchyExpanded && styles.hierarchyModuleExpanded]}>
@@ -881,25 +900,17 @@ function MessagesScreen({
               onPress={toggleHierarchyExpand}
               hitSlop={{ top: 12, bottom: 12, left: 8, right: 12 }}
             >
-              <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+              <Reanimated.View style={hierarchyChevronStyle}>
                 <Ionicons name="chevron-down" size={20} color="#9F45FF" />
-              </Animated.View>
+              </Reanimated.View>
             </TouchableOpacity>
           ) : null}
         </LinearGradient>
 
         {hasChildren ? (
-          <Animated.View
-            style={{
-              maxHeight: childrenMaxHeight,
-              opacity: childrenOpacity,
-              overflow: 'hidden',
-            }}
-          >
-            <Animated.View
-              style={{
-                transform: [{ translateY: childrenTranslateY }],
-              }}
+          <Reanimated.View style={hierarchyContainerStyle}>
+            <Reanimated.View
+              style={hierarchyInnerStyle}
               onLayout={(e) => {
                 const measured = Math.ceil(e.nativeEvent.layout.height);
                 if (measured > 0 && measured !== hierarchyChildHeight) {
@@ -912,8 +923,8 @@ function MessagesScreen({
                 {state && national ? <View style={styles.verifiedGroupDivider} /> : null}
                 {national ? renderVerifiedCommunityRow(national, { nested: true }) : null}
               </View>
-            </Animated.View>
-          </Animated.View>
+            </Reanimated.View>
+          </Reanimated.View>
         ) : null}
       </View>
     );
@@ -1491,17 +1502,10 @@ function MessagesScreen({
       <View style={{ paddingTop: insets.top + 6, paddingBottom: 4, zIndex: 10 }}>
         <View style={styles.segmentedTrack}>
           {/* Animated sliding thumb — single source of truth */}
-          <Animated.View
+          <Reanimated.View
             style={[
               styles.segmentThumb,
-              {
-                transform: [{
-                  translateX: segmentAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, (width - 32 - 8) / 2],
-                  }),
-                }],
-              },
+              segmentThumbStyle,
             ]}
             pointerEvents="none"
           />
@@ -1558,24 +1562,19 @@ function MessagesScreen({
       >
         <View style={{ width: '100%', overflow: 'visible', alignItems: 'center' }}>
           {Platform.OS === 'android' ? (
-            <Animated.View
-              style={{
-                height: androidRefreshAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 52],
-                }),
-                opacity: androidRefreshAnim.interpolate({
-                  inputRange: [0, 0.4, 1],
-                  outputRange: [0, 0.5, 1],
-                }),
-                overflow: 'hidden',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '100%',
-              }}
+            <Reanimated.View
+              style={[
+                {
+                  overflow: 'hidden',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '100%',
+                },
+                androidRefreshStyle,
+              ]}
             >
               <OmSpinner refreshing={refreshing} size={36} />
-            </Animated.View>
+            </Reanimated.View>
           ) : (
             <View style={{ width: '100%', height: 48, marginTop: -48, alignItems: 'center', justifyContent: 'center' }}>
               <OmSpinner refreshing={refreshing} size={36} />
@@ -1682,7 +1681,7 @@ function MessagesScreen({
                     </TouchableOpacity>
                   </View>
                   <View style={{ marginTop: 10, minHeight: 230 }}>
-                    <ScrollView
+                    <Reanimated.ScrollView
                       ref={activeRequestScrollRef}
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -1697,7 +1696,7 @@ function MessagesScreen({
                       }}
                     >
                       {requestsToRender.map((item, index) => renderActiveRequestCard(item, index))}
-                    </ScrollView>
+                    </Reanimated.ScrollView>
                   </View>
                 </>
               )}

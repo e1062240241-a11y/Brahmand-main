@@ -5,7 +5,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   Keyboard,
   Platform,
   Dimensions,
@@ -14,6 +13,7 @@ import {
   TextStyle,
   TextInputProps,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, BORDER_RADIUS, SPACING } from '../constants/theme';
 
@@ -363,10 +363,11 @@ export const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
             (forceShowAbove || showAbove) ? styles.dropdownAbove : styles.dropdownBelow,
             dropdownStyle
           ]}>
-            <ScrollView
+            <Animated.ScrollView
               nestedScrollEnabled={true}
               keyboardShouldPersistTaps="handled"
               style={styles.scrollView}
+              scrollEventThrottle={16}
             >
               {suggestions.length > 0 ? (
                 suggestions.map((item, index) => (
@@ -404,7 +405,7 @@ export const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
                   </Text>
                 </View>
               )}
-            </ScrollView>
+            </Animated.ScrollView>
           </View>
         )}
       </View>

@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {View, Text, StyleSheet, TouchableOpacity, Dimensions, Alert, ActivityIndicator, TextInput, KeyboardAvoidingView, Platform, Linking, Vibration, Animated, DeviceEventEmitter, StatusBar} from 'react-native';
+import {View, Text, StyleSheet, TouchableOpacity, Dimensions, Alert, ActivityIndicator, TextInput, KeyboardAvoidingView, Platform, Linking, Vibration, DeviceEventEmitter, StatusBar} from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withDelay,
+  interpolate,
+} from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -96,41 +104,58 @@ export default function SOSScreen() {
     setPickerVisible(false);
   };
 
-  const pulse1 = useRef(new Animated.Value(0)).current;
-  const pulse2 = useRef(new Animated.Value(0)).current;
-  const pulse3 = useRef(new Animated.Value(0)).current;
+  const pulse1 = useSharedValue(0);
+  const pulse2 = useSharedValue(0);
+  const pulse3 = useSharedValue(0);
 
   useEffect(() => {
     if (stage === 'activating') {
-      pulse1.setValue(0);
-      pulse2.setValue(0);
-      pulse3.setValue(0);
+      pulse1.value = 0;
+      pulse2.value = 0;
+      pulse3.value = 0;
 
-      const createAnim = (val: Animated.Value, delay: number) => {
-        return Animated.loop(
-          Animated.sequence([
-            Animated.delay(delay),
-            Animated.timing(val, {
-              toValue: 1,
-              duration: 2000,
-              useNativeDriver: true,
-            }),
-          ])
-        );
-      };
-
-      const anim = Animated.parallel([
-        createAnim(pulse1, 0),
-        createAnim(pulse2, 600),
-        createAnim(pulse3, 1200),
-      ]);
-      anim.start();
-
-      return () => {
-        anim.stop();
-      };
+      pulse1.value = withRepeat(
+        withTiming(1, { duration: 2000 }),
+        -1,
+        false
+      );
+      pulse2.value = withDelay(
+        600,
+        withRepeat(
+          withTiming(1, { duration: 2000 }),
+          -1,
+          false
+        )
+      );
+      pulse3.value = withDelay(
+        1200,
+        withRepeat(
+          withTiming(1, { duration: 2000 }),
+          -1,
+          false
+        )
+      );
+    } else {
+      pulse1.value = 0;
+      pulse2.value = 0;
+      pulse3.value = 0;
     }
   }, [stage]);
+
+  const pulse1Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(pulse1.value, [0, 1], [1, 3]) }],
+    opacity: interpolate(pulse1.value, [0, 0.8, 1], [0.6, 0.3, 0]),
+  }));
+
+  const pulse2Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(pulse2.value, [0, 1], [1, 3]) }],
+    opacity: interpolate(pulse2.value, [0, 0.8, 1], [0.6, 0.3, 0]),
+  }));
+
+  const pulse3Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(pulse3.value, [0, 1], [1, 3]) }],
+    opacity: interpolate(pulse3.value, [0, 0.8, 1], [0.6, 0.3, 0]),
+  }));
 
   const handleBack = () => {
     if (stage === 'location' || stage === 'countdown') {
@@ -683,18 +708,9 @@ export default function SOSScreen() {
           {stage === 'activating' && (
             <View style={styles.activatingContainer}>
               <View style={styles.pulseContainer}>
-                <Animated.View style={[styles.pulseCircle, {
-                  transform: [{ scale: pulse1.interpolate({ inputRange: [0, 1], outputRange: [1, 3] }) }],
-                  opacity: pulse1.interpolate({ inputRange: [0, 0.8, 1], outputRange: [0.6, 0.3, 0] })
-                }]} />
-                <Animated.View style={[styles.pulseCircle, {
-                  transform: [{ scale: pulse2.interpolate({ inputRange: [0, 1], outputRange: [1, 3] }) }],
-                  opacity: pulse2.interpolate({ inputRange: [0, 0.8, 1], outputRange: [0.6, 0.3, 0] })
-                }]} />
-                <Animated.View style={[styles.pulseCircle, {
-                  transform: [{ scale: pulse3.interpolate({ inputRange: [0, 1], outputRange: [1, 3] }) }],
-                  opacity: pulse3.interpolate({ inputRange: [0, 0.8, 1], outputRange: [0.6, 0.3, 0] })
-                }]} />
+                <Animated.View style={[styles.pulseCircle, pulse1Style]} />
+                <Animated.View style={[styles.pulseCircle, pulse2Style]} />
+                <Animated.View style={[styles.pulseCircle, pulse3Style]} />
                 <View style={styles.pulseCenter}>
                   <Ionicons name="radio" size={32} color="#FFF" />
                 </View>

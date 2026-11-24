@@ -1,5 +1,11 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Share, Alert, Platform, Dimensions, ScrollView, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Share, Alert, Platform, Dimensions } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -275,9 +281,9 @@ const FestivalSectionDetailCard = ({ festival, section, onBack, onSharePdf, onSh
       : heroImageSource;
 
     const [activeTab, setActiveTab] = useState(0);
-    const contentFade = useRef(new Animated.Value(1)).current;
-    const contentTranslateX = useRef(new Animated.Value(0)).current;
-    const journeyScrollRef = useRef<ScrollView>(null);
+    const contentFade = useSharedValue(1);
+    const contentTranslateX = useSharedValue(0);
+    const journeyScrollRef = useRef<any>(null);
     const isInitialMount = useRef(true);
 
     useEffect(() => {
@@ -287,26 +293,25 @@ const FestivalSectionDetailCard = ({ festival, section, onBack, onSharePdf, onSh
       }
 
       // Smooth, slow left-to-right entrance transition for written story content
-      contentFade.setValue(0);
-      contentTranslateX.setValue(-28);
+      contentFade.value = 0;
+      contentTranslateX.value = -28;
 
       journeyScrollRef.current?.scrollTo({ y: 0, animated: true });
 
-      Animated.parallel([
-        Animated.timing(contentFade, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(contentTranslateX, {
-          toValue: 0,
-          duration: 520,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
+      contentFade.value = withTiming(1, {
+        duration: 520,
+        easing: Easing.out(Easing.cubic),
+      });
+      contentTranslateX.value = withTiming(0, {
+        duration: 520,
+        easing: Easing.out(Easing.cubic),
+      });
     }, [activeTab]);
+
+    const contentAnimatedStyle = useAnimatedStyle(() => ({
+      opacity: contentFade.value,
+      transform: [{ translateX: contentTranslateX.value }],
+    }));
 
     const storyText = sectionValue || enrichment?.origin || festival.origin || festival.story || festival.summary || '';
     const sentences = storyText.match(/[^.!?]+[.!?]+/g) || [storyText];
@@ -720,12 +725,13 @@ const FestivalSectionDetailCard = ({ festival, section, onBack, onSharePdf, onSh
         />
 
         {/* Scrollable Narrative Content */}
-        <ScrollView
+        <Animated.ScrollView
           ref={journeyScrollRef}
           style={styles.journeyScrollableContent}
           contentContainerStyle={styles.journeyScrollableContentInner}
           showsVerticalScrollIndicator={false}
           bounces={false}
+          scrollEventThrottle={16}
         >
           {/* Top Spacer to showcase the hero artwork */}
           <View style={styles.journeyHeroSpacer} />
@@ -734,10 +740,7 @@ const FestivalSectionDetailCard = ({ festival, section, onBack, onSharePdf, onSh
           <Animated.View
             style={[
               styles.journeyContentSection,
-              {
-                opacity: contentFade,
-                transform: [{ translateX: contentTranslateX }],
-              },
+              contentAnimatedStyle,
             ]}
           >
             {(() => {
@@ -797,7 +800,7 @@ const FestivalSectionDetailCard = ({ festival, section, onBack, onSharePdf, onSh
               </View>
             )}
           </Animated.View>
-        </ScrollView>
+        </Animated.ScrollView>
 
         {/* Floating Glassmorphic Journey Card Aligned & Pinned at Bottom */}
         <View

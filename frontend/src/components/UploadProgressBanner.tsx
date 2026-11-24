@@ -1,5 +1,11 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, ActivityIndicator, TouchableOpacity, Platform } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Platform } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useUploadStore } from '../store/uploadStore';
 import { COLORS, SPACING, BORDER_RADIUS } from '../constants/theme';
@@ -11,50 +17,34 @@ export const UploadProgressBanner = () => {
   const { t } = useTranslation();
   const pathname = usePathname();
   
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(100)).current;
-  const progressWidthAnim = useRef(new Animated.Value(0)).current;
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(100);
+  const progressWidth = useSharedValue(0);
 
   const showBanner = status !== 'idle';
 
   useEffect(() => {
     if (showBanner) {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          tension: 50,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      opacity.value = withTiming(1, { duration: 300 });
+      translateY.value = withSpring(0, { damping: 14, stiffness: 120 });
     } else {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: 100,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      opacity.value = withTiming(0, { duration: 250 });
+      translateY.value = withTiming(100, { duration: 250 });
     }
   }, [showBanner]);
 
   useEffect(() => {
-    Animated.timing(progressWidthAnim, {
-      toValue: progress,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
+    progressWidth.value = withTiming(Math.min(Math.max(progress, 0), 100), { duration: 200 });
   }, [progress]);
+
+  const containerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  const progressStyle = useAnimatedStyle(() => ({
+    width: `${progressWidth.value}%`,
+  }));
 
   if (!showBanner) return null;
 
@@ -63,11 +53,6 @@ export const UploadProgressBanner = () => {
   const tabPages = ['/home', '/messages', '/jaap', '/profile'];
   const isTabPage = tabPages.some(page => pathname.startsWith(page)) || pathname === '/' || pathname === '';
   const bottomPosition = isTabPage ? 90 : 30;
-
-  const progressWidth = progressWidthAnim.interpolate({
-    inputRange: [0, 100],
-    outputRange: ['0%', '100%'],
-  });
 
   const getStatusText = () => {
     if (status === 'success') {
@@ -90,9 +75,8 @@ export const UploadProgressBanner = () => {
         styles.container,
         {
           bottom: bottomPosition,
-          opacity: fadeAnim,
-          transform: [{ translateY: slideAnim }],
         },
+        containerAnimatedStyle,
       ]}
     >
       <View style={styles.card}>
@@ -139,7 +123,7 @@ export const UploadProgressBanner = () => {
 
         {status !== 'success' && status !== 'error' && (
           <View style={styles.progressBarBackground}>
-            <Animated.View style={[styles.progressBarFill, { width: progressWidth }]} />
+            <Animated.View style={[styles.progressBarFill, progressStyle]} />
           </View>
         )}
       </View>

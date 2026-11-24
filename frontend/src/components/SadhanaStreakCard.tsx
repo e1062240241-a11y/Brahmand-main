@@ -4,11 +4,21 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Animated,
   Platform,
   Dimensions,
   PanResponder,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withSpring,
+  interpolate,
+  Extrapolation,
+  runOnJS,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
@@ -45,15 +55,9 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
 
     const [isDismissed, setIsDismissed] = useState(false);
 
-    // Lazy ref initialization prevents object creation on every render pass while guaranteeing ref persistence
-    const swipeXRef = useRef<Animated.Value | null>(null);
-    if (!swipeXRef.current) swipeXRef.current = new Animated.Value(0);
-    const swipeX = swipeXRef.current;
-
-    const collapseAnimRef = useRef<Animated.Value | null>(null);
-    if (!collapseAnimRef.current) collapseAnimRef.current = new Animated.Value(1);
-    const collapseAnim = collapseAnimRef.current;
-
+    // Reanimated shared values running 100% on UI thread
+    const swipeX = useSharedValue(0);
+    const collapseProgress = useSharedValue(1);
     const isSwipingRef = useRef(false);
 
     const rawDailyHanuman = usePassportStore((state) => state.daily_hanuman_count);
@@ -73,53 +77,55 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
       weekDays,
     } = streakData;
 
-    // Pulse animation for today's active dot: ONLY when todayCount > 0 (diya is lit) and incomplete
-    const pulseAnimRef = useRef<Animated.Value | null>(null);
-    if (!pulseAnimRef.current) pulseAnimRef.current = new Animated.Value(1);
-    const pulseAnim = pulseAnimRef.current;
-
-    const glowAnimRef = useRef<Animated.Value | null>(null);
-    if (!glowAnimRef.current) glowAnimRef.current = new Animated.Value(0.6);
-    const glowAnim = glowAnimRef.current;
+    // Pulse animation for today's active dot on UI thread
+    const pulseScale = useSharedValue(1);
+    const glowOpacity = useSharedValue(1);
 
     useEffect(() => {
       // 🪔 Core Domain Rule: Diya flame pulse/glow only starts once user has performed jaap today!
       if (todayCount > 0 && !isTodayCompleted) {
-        const pulseLoop = Animated.loop(
-          Animated.parallel([
-            Animated.sequence([
-              Animated.timing(pulseAnim, {
-                toValue: 1.15,
-                duration: 950,
-                useNativeDriver: true,
-              }),
-              Animated.timing(pulseAnim, {
-                toValue: 1,
-                duration: 950,
-                useNativeDriver: true,
-              }),
-            ]),
-            Animated.sequence([
-              Animated.timing(glowAnim, {
-                toValue: 1,
-                duration: 950,
-                useNativeDriver: true,
-              }),
-              Animated.timing(glowAnim, {
-                toValue: 0.5,
-                duration: 950,
-                useNativeDriver: true,
-              }),
-            ]),
-          ])
+        pulseScale.value = withRepeat(
+          withSequence(
+            withTiming(1.15, { duration: 950 }),
+            withTiming(1, { duration: 950 })
+          ),
+          -1,
+          false
         );
-        pulseLoop.start();
-        return () => pulseLoop.stop();
+        glowOpacity.value = withRepeat(
+          withSequence(
+            withTiming(1, { duration: 950 }),
+            withTiming(0.5, { duration: 950 })
+          ),
+          -1,
+          false
+        );
       } else {
-        pulseAnim.setValue(1);
-        glowAnim.setValue(1);
+        pulseScale.value = 1;
+        glowOpacity.value = 1;
       }
-    }, [todayCount, isTodayCompleted, pulseAnim, glowAnim]);
+    }, [todayCount, isTodayCompleted, pulseScale, glowOpacity]);
+
+    const diyaFlameAnimatedStyle = useAnimatedStyle(() => ({
+      transform: [{ scale: pulseScale.value }],
+      opacity: glowOpacity.value,
+    }));
+
+    const collapseAnimatedStyle = useAnimatedStyle(() => ({
+      opacity: collapseProgress.value,
+      transform: [{ scaleY: collapseProgress.value }],
+      marginBottom: interpolate(collapseProgress.value, [0, 1], [0, 10]),
+    }));
+
+    const cardSwipeStyle = useAnimatedStyle(() => ({
+      transform: [{ translateX: swipeX.value }],
+      opacity: interpolate(
+        swipeX.value,
+        [-CARD_WIDTH * 0.8, 0],
+        [0, 1],
+        Extrapolation.CLAMP
+      ),
+    }));
 
     // Lightweight Right-to-Left Swipe-to-Hide PanResponder
     const panResponder = useRef(
@@ -138,10 +144,10 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
         onPanResponderMove: (_, gestureState) => {
           if (gestureState.dx < 0) {
             // Direct tracking leftwards
-            swipeX.setValue(gestureState.dx);
+            swipeX.value = gestureState.dx;
           } else {
             // Elastic resistance if dragging right
-            swipeX.setValue(Math.pow(gestureState.dx, 0.6) * 2);
+            swipeX.value = Math.pow(gestureState.dx, 0.6) * 2;
           }
         },
         onPanResponderRelease: (_, gestureState) => {
@@ -153,45 +159,35 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             } catch (_) {}
 
-            // Animate card off screen to the left with physics velocity
-            Animated.timing(swipeX, {
-              toValue: -SCREEN_WIDTH - 50,
-              duration: 220,
-              useNativeDriver: true,
-            }).start(() => {
-              // Smoothly collapse height and margins to 0
-              Animated.timing(collapseAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: false,
-              }).start(() => {
-                setIsDismissed(true);
-                isSwipingRef.current = false;
-              });
+            // Animate card off screen to the left on UI thread
+            swipeX.value = withTiming(-SCREEN_WIDTH - 50, { duration: 220 }, (finished) => {
+              if (finished) {
+                // Smoothly collapse height and margins to 0
+                collapseProgress.value = withTiming(0, { duration: 180 }, (cFinished) => {
+                  if (cFinished) {
+                    runOnJS(setIsDismissed)(true);
+                    isSwipingRef.current = false;
+                  }
+                });
+              }
             });
           } else {
             // Spring back smoothly to origin
-            Animated.spring(swipeX, {
-              toValue: 0,
+            swipeX.value = withSpring(0, {
               stiffness: 240,
               damping: 22,
               mass: 0.8,
-              useNativeDriver: true,
-            }).start(() => {
-              isSwipingRef.current = false;
             });
+            isSwipingRef.current = false;
           }
         },
         onPanResponderTerminate: () => {
-          Animated.spring(swipeX, {
-            toValue: 0,
+          swipeX.value = withSpring(0, {
             stiffness: 240,
             damping: 22,
             mass: 0.8,
-            useNativeDriver: true,
-          }).start(() => {
-            isSwipingRef.current = false;
           });
+          isSwipingRef.current = false;
         },
       })
     ).current;
@@ -240,34 +236,12 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
       return null;
     }
 
-    const cardOpacity = swipeX.interpolate({
-      inputRange: [-CARD_WIDTH * 0.8, 0],
-      outputRange: [0, 1],
-      extrapolate: 'clamp',
-    });
-
     return (
       <Animated.View
-        style={[
-          styles.collapseWrapper,
-          {
-            opacity: collapseAnim,
-            transform: [{ scaleY: collapseAnim }],
-            marginBottom: collapseAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, 10],
-            }),
-          },
-        ]}
+        style={[styles.collapseWrapper, collapseAnimatedStyle]}
       >
         <Animated.View
-          style={[
-            styles.swipeWrapper,
-            {
-              transform: [{ translateX: swipeX }],
-              opacity: cardOpacity,
-            },
-          ]}
+          style={[styles.swipeWrapper, cardSwipeStyle]}
           {...panResponder.panHandlers}
         >
           <Pressable
@@ -350,10 +324,7 @@ export const SadhanaStreakCard: React.FC<SadhanaStreakCardProps> = React.memo(
                               style={[
                                 styles.dotCircle,
                                 styles.todayLitPendingDot,
-                                {
-                                  transform: [{ scale: pulseAnim }],
-                                  opacity: glowAnim,
-                                },
+                                diyaFlameAnimatedStyle,
                               ]}
                             >
                               <Text style={styles.todayDiyaMiniLit}>🪔</Text>

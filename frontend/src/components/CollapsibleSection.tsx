@@ -1,10 +1,9 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Animated,
   LayoutAnimation,
   Platform,
   UIManager,
@@ -30,7 +29,6 @@ export function CollapsibleSection({
   children,
 }: CollapsibleSectionProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const animatedHeight = useRef(new Animated.Value(defaultExpanded ? 1 : 0)).current;
 
   const toggleSection = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);

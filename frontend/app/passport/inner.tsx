@@ -8,6 +8,12 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  FadeInDown,
+} from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -175,12 +181,12 @@ function PassportInnerScreen({
           <View style={{ width: 40 }} />
         </View>
 
-      <ScrollView
+      <Reanimated.ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         {/* ── ID Card ── */}
-        <View style={styles.idCard}>
+        <Reanimated.View entering={FadeInDown.duration(400).springify()} style={styles.idCard}>
           {/* Card title */}
           <Text style={styles.cardTitle}>BRAHMAND PASSPORT</Text>
 
@@ -258,10 +264,10 @@ function PassportInnerScreen({
             </View>
 
           </View>
-        </View>
+        </Reanimated.View>
 
         {/* ── Spiritual Record Card ── */}
-        <View style={styles.spiritualRecordCard}>
+        <Reanimated.View entering={FadeInDown.delay(100).duration(400).springify()} style={styles.spiritualRecordCard}>
           <Text style={styles.recordTitle}>STIRITUAL RECORD</Text>
 
           <View style={styles.recordGrid}>
@@ -284,7 +290,7 @@ function PassportInnerScreen({
               <Text style={styles.recordValue}>{badgesCount}</Text>
             </View>
           </View>
-        </View>
+        </Reanimated.View>
 
         {/* ── Action Buttons ── */}
         <View style={styles.buttonContainer}>
@@ -306,7 +312,7 @@ function PassportInnerScreen({
             <Text style={styles.secondaryButtonText}>Log a New Journey</Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
+      </Reanimated.ScrollView>
     </SafeAreaView>
   </LinearGradient>
   );

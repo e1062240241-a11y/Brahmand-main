@@ -7,9 +7,10 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  ScrollView,
   Platform,
+  ScrollView,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import ViewShot from 'react-native-view-shot';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -125,7 +126,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+          <Animated.ScrollView style={styles.content} showsVerticalScrollIndicator={false} scrollEventThrottle={16}>
             {/* MODE 1: PRACTICAL GUIDE (HERO) */}
             {heroEvent && (
               <LinearGradient
@@ -276,7 +277,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({
             </TouchableOpacity>
 
             <View style={{ height: 32 }} />
-          </ScrollView>
+          </Animated.ScrollView>
 
           {/* Off-screen Poster Card for Image Capture */}
           <View style={styles.hiddenViewShot}>

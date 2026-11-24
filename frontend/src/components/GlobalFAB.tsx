@@ -5,10 +5,8 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Animated,
   Image,
   ImageBackground,
-  PanResponder,
   Dimensions,
   DeviceEventEmitter,
   Alert,
@@ -20,6 +18,16 @@ import {
   useWindowDimensions,
   Modal,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  withDelay,
+  runOnJS,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Image as ExpoImage } from 'expo-image';
 import { MaterialCommunityIcons , Ionicons } from '@expo/vector-icons';
 import { useRouter, usePathname } from 'expo-router';
@@ -30,6 +38,109 @@ import LocationService from '../services/location';
 import { useAuthStore } from '../store/authStore';
 import { socketService } from '../services/socket';
 
+interface FabMenuItemProps {
+  item: any;
+  animVal: SharedValue<number>;
+  x: number;
+  y: number;
+  itemSize: number;
+  itemRadius: number;
+  isDisabled: boolean;
+  label: string;
+  onPress: () => void;
+}
+
+const FabMenuItem: React.FC<FabMenuItemProps> = React.memo(({
+  item,
+  animVal,
+  x,
+  y,
+  itemSize,
+  itemRadius,
+  isDisabled,
+  label,
+  onPress,
+}) => {
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: animVal.value }],
+    opacity: isDisabled ? 0.35 : animVal.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        fabStyles.menuItem,
+        {
+          left: x - 15,
+          top: y,
+        },
+        animatedStyle,
+      ]}
+    >
+      <TouchableOpacity
+        style={fabStyles.menuItemButton}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={isDisabled}
+        onPress={onPress}
+      >
+        <ImageBackground 
+          source={require('../../assets/images/tab-bar/back.webp')} 
+          style={{ width: itemSize, height: itemSize, justifyContent: 'center', alignItems: 'center', borderRadius: itemRadius, overflow: 'hidden' }} 
+          imageStyle={{ borderRadius: itemRadius, resizeMode: 'cover' }}
+        >
+          {item.key === 'myKrishna' ? (
+            <ExpoImage source={require('../../assets/images/tab-bar/my_krishna.webp')} style={{ width: 48, height: 48 }} contentFit="contain" />
+          ) : item.key === 'festival' ? (
+            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/custom_festival_icon_2.webp' }} style={{ width: 36, height: 36 }} resizeMode="contain" />
+          ) : item.key === 'kundli' ? (
+            <Image source={require('../../assets/images/tab-bar/hand_eye_phosphor.webp')} style={{ width: 36, height: 36 }} resizeMode="contain" />
+          ) : item.key === 'brahmandPassport' ? (
+            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/custom_passport_icon.webp' }} style={{ width: 48, height: 48 }} resizeMode="contain" />
+          ) : item.key === 'panchang' ? (
+            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/panchang_icon_3.webp' }} style={{ width: 34, height: 34 }} resizeMode="contain" />
+          ) : item.key === 'brahmandLibrary' ? (
+            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/library_icon_3.webp' }} style={{ width: 34, height: 34 }} resizeMode="contain" />
+          ) : (
+            <Ionicons name={item.icon as any} size={28} color="#FFF" />
+          )}
+        </ImageBackground>
+      </TouchableOpacity>
+      <Text style={[fabStyles.menuItemLabel, isDisabled && { color: '#FFF' }]}>
+        {label}
+      </Text>
+    </Reanimated.View>
+  );
+});
+
+const FabCenterButton: React.FC<{ animVal: SharedValue<number>; onPress: () => void }> = React.memo(({ animVal, onPress }) => {
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: animVal.value }],
+    opacity: animVal.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        fabStyles.centerButton,
+        animatedStyle,
+      ]}
+    >
+      <TouchableOpacity
+        style={fabStyles.centerButtonOuterRing}
+        activeOpacity={0.85}
+        onPress={onPress}
+      >
+        <View style={fabStyles.sosRedButton}>
+          <Text style={fabStyles.sosRedText}>SOS</Text>
+        </View>
+      </TouchableOpacity>
+      <Text style={fabStyles.centerLabel}>SOS</Text>
+    </Reanimated.View>
+  );
+});
+
 export function GlobalFAB() {
   const { width: windowWidth } = useWindowDimensions();
   const scaleFactor = Platform.OS === 'android' ? Math.min(1, (windowWidth * 0.95) / 360) : 1;
@@ -38,22 +149,39 @@ export function GlobalFAB() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const [fabExpanded, setFabExpanded] = useState(false);
-  const fabScale = useRef(new Animated.Value(0)).current;
-  const fabRotation = useRef(new Animated.Value(0)).current;
-  const fabItemAnims = useRef(
-    Array.from({ length: 7 }, () => new Animated.Value(0))
-  ).current;
 
-  const scaledScale = Platform.OS === 'android'
-    ? fabScale.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, scaleFactor],
-      })
-    : fabScale;
+  // UI Thread Reanimated values
+  const fabScale = useSharedValue(0);
+  const fabRotation = useSharedValue(0);
+  const fabItem1 = useSharedValue(0);
+  const fabItem2 = useSharedValue(0);
+  const fabItem3 = useSharedValue(0);
+  const fabItem4 = useSharedValue(0);
+  const fabItem5 = useSharedValue(0);
+  const fabItem6 = useSharedValue(0);
+  const fabItem7 = useSharedValue(0);
+  const fabItemValues = [fabItem1, fabItem2, fabItem3, fabItem4, fabItem5, fabItem6, fabItem7];
 
-  const spin = fabRotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '180deg'],
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
+
+  const menuAnimatedStyle = useAnimatedStyle(() => {
+    const scaleVal = Platform.OS === 'android' ? fabScale.value * scaleFactor : fabScale.value;
+    return {
+      transform: [{ scale: scaleVal }],
+      opacity: fabScale.value,
+    };
+  });
+
+  const fabButtonAnimatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+      ],
+    };
   });
 
   const { t } = useTranslation();
@@ -354,73 +482,32 @@ export function GlobalFAB() {
     );
   };
 
-  const pan = useRef(new Animated.ValueXY()).current;
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        // Claim responder only if the user drags
-        return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
-      },
-      onPanResponderGrant: () => {
-        pan.extractOffset();
-      },
-      onPanResponderMove: (_, gestureState) => {
-        pan.x.setValue(gestureState.dx);
-        pan.y.setValue(gestureState.dy);
-      },
-      onPanResponderRelease: () => {
-        pan.flattenOffset();
-      },
+  const panGesture = Gesture.Pan()
+    .onStart(() => {
+      startX.value = translateX.value;
+      startY.value = translateY.value;
     })
-  ).current;
+    .onUpdate((event) => {
+      translateX.value = startX.value + event.translationX;
+      translateY.value = startY.value + event.translationY;
+    });
 
   const expandFab = useCallback((toOpen: boolean) => {
     setFabExpanded(toOpen);
     if (toOpen) {
-      Animated.parallel([
-        Animated.spring(fabScale, {
-          toValue: 1,
-          friction: 6,
-          tension: 60,
-          useNativeDriver: true,
-        }),
-        Animated.timing(fabRotation, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        ...fabItemAnims.map((anim, i) =>
-          Animated.spring(anim, {
-            toValue: 1,
-            friction: 5,
-            tension: 50,
-            delay: i * 40,
-            useNativeDriver: true,
-          })
-        ),
-      ]).start();
+      fabScale.value = withSpring(1, { damping: 12, stiffness: 120 });
+      fabRotation.value = withTiming(1, { duration: 300 });
+      fabItemValues.forEach((val, i) => {
+        val.value = withDelay(i * 40, withSpring(1, { damping: 10, stiffness: 110 }));
+      });
     } else {
-      Animated.parallel([
-        Animated.timing(fabScale, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(fabRotation, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        ...fabItemAnims.map((anim) =>
-          Animated.timing(anim, {
-            toValue: 0,
-            duration: 150,
-            useNativeDriver: true,
-          })
-        ),
-      ]).start();
+      fabScale.value = withTiming(0, { duration: 200 });
+      fabRotation.value = withTiming(0, { duration: 200 });
+      fabItemValues.forEach((val) => {
+        val.value = withTiming(0, { duration: 150 });
+      });
     }
-  }, [fabScale, fabRotation, fabItemAnims]);
+  }, [fabScale, fabRotation, fabItemValues]);
 
   const toggleFab = useCallback(() => {
     expandFab(!fabExpanded);
@@ -467,13 +554,10 @@ export function GlobalFAB() {
           accessibilityRole="button"
           accessibilityLabel="Close FAB menu overlay"
         >
-          <Animated.View
+          <Reanimated.View
             style={[
               fabStyles.menuContainer,
-              {
-                transform: [{ scale: scaledScale }],
-                opacity: fabScale,
-              },
+              menuAnimatedStyle,
             ]}
           >
             {/* Single continuous circular background surface */}
@@ -503,56 +587,24 @@ export function GlobalFAB() {
                   const x = centerX + radius * Math.cos(angle);
                   const y = centerY + radius * Math.sin(angle);
 
+                  const animVal = fabItemValues[index];
+
                   return (
-                    <Animated.View
+                    <FabMenuItem
                       key={item.key}
-                      style={[
-                        fabStyles.menuItem,
-                        {
-                          left: x - 15,
-                          top: y,
-                          transform: [{ scale: fabItemAnims[index] }],
-                          opacity: (activeSOS || nearbySOSAlerts.length > 0) ? 0.35 : fabItemAnims[index],
-                        },
-                      ]}
-                    >
-                      <TouchableOpacity
-                        style={fabStyles.menuItemButton}
-                        activeOpacity={0.8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t(item.key)}
-                        disabled={!!(activeSOS || nearbySOSAlerts.length > 0)}
-                        onPress={() => {
-                          toggleFab();
-                          router.push(item.route as any);
-                        }}
-                      >
-                        <ImageBackground 
-                          source={require('../../assets/images/tab-bar/back.webp')} 
-                          style={{ width: itemSize, height: itemSize, justifyContent: 'center', alignItems: 'center', borderRadius: itemRadius, overflow: 'hidden' }} 
-                          imageStyle={{ borderRadius: itemRadius, resizeMode: 'cover' }}
-                        >
-                          {item.key === 'myKrishna' ? (
-                            <ExpoImage source={require('../../assets/images/tab-bar/my_krishna.webp')} style={{ width: 48, height: 48 }} contentFit="contain" />
-                          ) : item.key === 'festival' ? (
-                            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/custom_festival_icon_2.webp' }} style={{ width: 36, height: 36 }} resizeMode="contain" />
-                          ) : item.key === 'kundli' ? (
-                            <Image source={require('../../assets/images/tab-bar/hand_eye_phosphor.webp')} style={{ width: 36, height: 36 }} resizeMode="contain" />
-                          ) : item.key === 'brahmandPassport' ? (
-                            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/custom_passport_icon.webp' }} style={{ width: 48, height: 48 }} resizeMode="contain" />
-                          ) : item.key === 'panchang' ? (
-                            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/panchang_icon_3.webp' }} style={{ width: 34, height: 34 }} resizeMode="contain" />
-                          ) : item.key === 'brahmandLibrary' ? (
-                            <Image source={{ uri: 'https://brahmandfeed23.b-cdn.net/assets/library_icon_3.webp' }} style={{ width: 34, height: 34 }} resizeMode="contain" />
-                          ) : (
-                            <Ionicons name={item.icon as any} size={28} color="#FFF" />
-                          )}
-                        </ImageBackground>
-                      </TouchableOpacity>
-                      <Text style={[fabStyles.menuItemLabel, (activeSOS || nearbySOSAlerts.length > 0) && { color: '#FFF' }]}>
-                        {t(item.key)}
-                      </Text>
-                    </Animated.View>
+                      item={item}
+                      animVal={animVal}
+                      x={x}
+                      y={y}
+                      itemSize={itemSize}
+                      itemRadius={itemRadius}
+                      isDisabled={!!(activeSOS || nearbySOSAlerts.length > 0)}
+                      label={t(item.key)}
+                      onPress={() => {
+                        toggleFab();
+                        router.push(item.route as any);
+                      }}
+                    />
                   );
                 })}
 
@@ -706,65 +758,50 @@ export function GlobalFAB() {
                     </TouchableOpacity>
                   </View>
                 ) : (
-                  <Animated.View
-                    style={[
-                      fabStyles.centerButton,
-                      {
-                        transform: [{ scale: fabItemAnims[6] }],
-                        opacity: fabItemAnims[6],
-                      },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={fabStyles.centerButtonOuterRing}
-                      activeOpacity={0.85}
-                      onPress={() => {
-                        toggleFab();
-                        router.push('/sos');
-                      }}
-                    >
-                      <View style={fabStyles.sosRedButton}>
-                        <Text style={fabStyles.sosRedText}>SOS</Text>
-                      </View>
-                    </TouchableOpacity>
-                    <Text style={fabStyles.centerLabel}>SOS</Text>
-                  </Animated.View>
+                  <FabCenterButton
+                    animVal={fabItemValues[6]}
+                    onPress={() => {
+                      toggleFab();
+                      router.push('/sos');
+                    }}
+                  />
                 )}
               </View>
-          </Animated.View>
+          </Reanimated.View>
         </TouchableOpacity>
       </Modal>
 
       {/* FAB trigger button */}
-      <Animated.View
-        style={[
-          fabStyles.fab,
-          { bottom: 90 + insets.bottom },
-          { transform: pan.getTranslateTransform() },
-          fabExpanded && { opacity: 0 },
-          (activeSOS || nearbySOSAlerts.length > 0) && { backgroundColor: '#D32F2F', borderColor: '#FFCDD2' }
-        ]}
-        {...panResponder.panHandlers}
-      >
-        <TouchableOpacity
-          style={{ width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }}
-          activeOpacity={0.85}
-          onPress={toggleFab}
-          accessibilityRole="button"
-          accessibilityLabel="Toggle FAB menu"
-          accessibilityState={{ expanded: fabExpanded }}
+      <GestureDetector gesture={panGesture}>
+        <Reanimated.View
+          style={[
+            fabStyles.fab,
+            { bottom: 90 + insets.bottom },
+            fabButtonAnimatedStyle,
+            fabExpanded && { opacity: 0 },
+            (activeSOS || nearbySOSAlerts.length > 0) && { backgroundColor: '#D32F2F', borderColor: '#FFCDD2' }
+          ]}
         >
-          {activeSOS || nearbySOSAlerts.length > 0 ? (
-            <MaterialCommunityIcons name="alarm-light" size={24} color="#FFF" />
-          ) : (
-            <ExpoImage
-              source={require('../../assets/images/tab-bar/my_krishna.webp')}
-              style={fabStyles.fabIcon}
-              contentFit="cover"
-            />
-          )}
-        </TouchableOpacity>
-      </Animated.View>
+          <TouchableOpacity
+            style={{ width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }}
+            activeOpacity={0.85}
+            onPress={toggleFab}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle FAB menu"
+            accessibilityState={{ expanded: fabExpanded }}
+          >
+            {activeSOS || nearbySOSAlerts.length > 0 ? (
+              <MaterialCommunityIcons name="alarm-light" size={24} color="#FFF" />
+            ) : (
+              <ExpoImage
+                source={require('../../assets/images/tab-bar/my_krishna.webp')}
+                style={fabStyles.fabIcon}
+                contentFit="cover"
+              />
+            )}
+          </TouchableOpacity>
+        </Reanimated.View>
+      </GestureDetector>
     </>
   );
 }

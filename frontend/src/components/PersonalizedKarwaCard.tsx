@@ -6,13 +6,13 @@ import {
   TouchableOpacity,
   Modal,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Image as RNImage,
   LayoutAnimation,
   Platform,
   UIManager,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -34,6 +34,7 @@ import {
 import { KarwaChauthShareCard } from './KarwaChauthShareCard';
 import { shareFestivalCard } from '../utils/shareFestivalCard';
 import { shareFestivalStoryPdf } from '../utils/generateFestivalStoryPdf';
+import { OmSpinner } from './CustomRefreshControl';
 
 const safeCaptureRef = async (ref: any, options: any): Promise<{ uri: string | null; error?: string }> => {
   try {
@@ -405,7 +406,7 @@ export function PersonalizedKarwaCard({
           onPress={handleSharePdf}
         >
           {isSharingPdf ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <OmSpinner size="small" color="#FFFFFF" refreshing={true} style={{ marginRight: 6 }} />
           ) : (
             <Ionicons name="share-social-outline" size={16} color="#FBBF24" />
           )}
@@ -633,10 +634,11 @@ export function PersonalizedKarwaCard({
             )}
 
             {/* Scrollable City List */}
-            <ScrollView
+            <Animated.ScrollView
               style={styles.cityListScroll}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
             >
               {/* Option to use typed city as custom city */}
               {citySearchQuery.trim().length > 0 && (
@@ -708,7 +710,7 @@ export function PersonalizedKarwaCard({
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
+            </Animated.ScrollView>
           </View>
         </View>
       </Modal>

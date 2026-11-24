@@ -1,15 +1,22 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Image,
-  Animated,
-  Easing,
   Dimensions,
   Pressable,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withSequence,
+  withDelay,
+  Easing,
+} from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useKathaPlayerStore, KathaEpisode } from '../../store/kathaPlayerStore';
@@ -18,6 +25,59 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const shamikPathakCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/shamik_pathak_ji.webp' };
 
 const BAR_COUNT = 24;
+
+const VisualizerBarItem: React.FC<{ index: number; isPlaying: boolean }> = React.memo(({ index, isPlaying }) => {
+  const barHeight = useSharedValue(12);
+
+  useEffect(() => {
+    const mid = BAR_COUNT / 2;
+    const dist = Math.abs(index - mid);
+    const restingHeight = Math.max(8, 22 - dist * 1.2);
+
+    if (!isPlaying) {
+      barHeight.value = withTiming(restingHeight, { duration: 350 });
+      return;
+    }
+
+    const factor = Math.sin((index / BAR_COUNT) * Math.PI);
+    const minHeight = 8 + factor * 6;
+    const maxHeight = 28 + ((index * 7) % 25) * (0.6 + factor * 0.4);
+    const durationMs = 180 + ((index * 37) % 150);
+    const delayMs = (index * 25) % 120;
+
+    barHeight.value = withDelay(
+      delayMs,
+      withRepeat(
+        withSequence(
+          withTiming(maxHeight, { duration: durationMs, easing: Easing.inOut(Easing.quad) }),
+          withTiming(minHeight, { duration: durationMs, easing: Easing.inOut(Easing.quad) })
+        ),
+        -1,
+        true
+      )
+    );
+  }, [isPlaying, index, barHeight]);
+
+  const barAnimatedStyle = useAnimatedStyle(() => ({
+    height: barHeight.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        styles.equalizerBar,
+        {
+          backgroundColor: isPlaying
+            ? index % 2 === 0
+              ? '#FFA000'
+              : '#FFD54F'
+            : 'rgba(255, 179, 0, 0.4)',
+        },
+        barAnimatedStyle,
+      ]}
+    />
+  );
+});
 
 interface KathaVisualizerViewProps {
   episode: KathaEpisode | null;
@@ -50,110 +110,41 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
 
   const [trackWidth, setTrackWidth] = useState(SCREEN_WIDTH - 64);
 
-  // Rotation animation for the sacred mandala ring
-  const rotateAnim = useRef(new Animated.Value(0)).current;
+  // Rotation animation for the sacred mandala ring on UI thread
+  const rotateAnim = useSharedValue(0);
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(rotateAnim, {
-        toValue: 1,
-        duration: 35000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
+    rotateAnim.value = withRepeat(
+      withTiming(360, { duration: 35000, easing: Easing.linear }),
+      -1,
+      false
     );
-    loop.start();
-    return () => loop.stop();
   }, [rotateAnim]);
 
-  const spin = rotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const mandalaStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotateAnim.value}deg` }],
+  }));
 
-  // Breathing aura animation (Diya flame pulsation)
-  const auraPulse = useRef(new Animated.Value(1)).current;
+  // Breathing aura animation (Diya flame pulsation) on UI thread
+  const auraPulse = useSharedValue(1);
   useEffect(() => {
-    let anim: Animated.CompositeAnimation;
     if (isPlaying) {
-      anim = Animated.loop(
-        Animated.sequence([
-          Animated.timing(auraPulse, {
-            toValue: 1.18,
-            duration: 1800,
-            easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
-          }),
-          Animated.timing(auraPulse, {
-            toValue: 0.94,
-            duration: 1800,
-            easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
-          }),
-        ])
+      auraPulse.value = withRepeat(
+        withSequence(
+          withTiming(1.18, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
+          withTiming(0.94, { duration: 1800, easing: Easing.inOut(Easing.sin) })
+        ),
+        -1,
+        true
       );
-      anim.start();
     } else {
-      Animated.timing(auraPulse, {
-        toValue: 1,
-        duration: 400,
-        useNativeDriver: true,
-      }).start();
+      auraPulse.value = withTiming(1, { duration: 400 });
     }
-    return () => anim?.stop();
   }, [isPlaying, auraPulse]);
 
-  // Dynamic Audio Visualizer Soundwave Bars
-  const barHeights = useRef(
-    Array.from({ length: BAR_COUNT }, () => new Animated.Value(12))
-  ).current;
-
-  useEffect(() => {
-    if (!isPlaying) {
-      // Return bars to resting harmonic curve
-      barHeights.forEach((bar, index) => {
-        const mid = BAR_COUNT / 2;
-        const dist = Math.abs(index - mid);
-        const restingHeight = Math.max(8, 22 - dist * 1.2);
-        Animated.timing(bar, {
-          toValue: restingHeight,
-          duration: 350,
-          useNativeDriver: false,
-        }).start();
-      });
-      return;
-    }
-
-    let isSubscribed = true;
-    const animateBars = () => {
-      if (!isSubscribed) return;
-
-      const animations = barHeights.map((bar, i) => {
-        const factor = Math.sin((i / BAR_COUNT) * Math.PI);
-        const minHeight = 8 + factor * 6;
-        const maxHeight = 28 + Math.random() * 32 * (0.6 + factor * 0.4);
-        const targetHeight = Math.random() > 0.4 ? maxHeight : minHeight;
-        const durationMs = 180 + Math.floor(Math.random() * 160);
-
-        return Animated.timing(bar, {
-          toValue: targetHeight,
-          duration: durationMs,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: false,
-        });
-      });
-
-      Animated.parallel(animations).start(() => {
-        if (isSubscribed) {
-          animateBars();
-        }
-      });
-    };
-
-    animateBars();
-    return () => {
-      isSubscribed = false;
-    };
-  }, [isPlaying, barHeights]);
+  const auraStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: auraPulse.value }],
+    opacity: isPlaying ? 0.85 : 0.45,
+  }));
 
   // Progress Seek Handler
   const handleSeekPress = useCallback(
@@ -205,33 +196,28 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
 
       {/* Central Visualizer Section */}
       <View style={styles.visualizerCenter}>
-        {/* Sacred Aura Halo */}
-        <Animated.View
+        {/* Sacred Aura Halo on UI thread */}
+        <Reanimated.View
           style={[
             styles.sacredAura,
-            {
-              transform: [{ scale: auraPulse }],
-              opacity: isPlaying ? 0.85 : 0.45,
-            },
+            auraStyle,
           ]}
         >
           <LinearGradient
             colors={['rgba(255, 140, 0, 0.55)', 'rgba(255, 193, 7, 0.25)', 'transparent']}
             style={StyleSheet.absoluteFillObject}
           />
-        </Animated.View>
+        </Reanimated.View>
 
-        {/* Rotating Sacred Mandala Sunburst Ring */}
-        <Animated.View
+        {/* Rotating Sacred Mandala Sunburst Ring on UI thread */}
+        <Reanimated.View
           style={[
             styles.mandalaRing,
-            {
-              transform: [{ rotate: spin }],
-            },
+            mandalaStyle,
           ]}
         >
           <View style={styles.mandalaInnerDashes} />
-        </Animated.View>
+        </Reanimated.View>
 
         {/* Central Album Artwork */}
         <View style={styles.artworkContainer}>
@@ -251,23 +237,10 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
           </View>
         </View>
 
-        {/* Dynamic Equalizer Waveform Soundwave Bars */}
+        {/* Dynamic Equalizer Waveform Soundwave Bars on UI thread */}
         <View style={styles.equalizerRow}>
-          {barHeights.map((barAnim, idx) => (
-            <Animated.View
-              key={idx}
-              style={[
-                styles.equalizerBar,
-                {
-                  height: barAnim,
-                  backgroundColor: isPlaying
-                    ? idx % 2 === 0
-                      ? '#FFA000'
-                      : '#FFD54F'
-                    : 'rgba(255, 179, 0, 0.4)',
-                },
-              ]}
-            />
+          {Array.from({ length: BAR_COUNT }).map((_, idx) => (
+            <VisualizerBarItem key={idx} index={idx} isPlaying={isPlaying} />
           ))}
         </View>
       </View>

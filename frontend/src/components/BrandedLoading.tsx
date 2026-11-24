@@ -1,5 +1,14 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withDelay,
+  Easing,
+} from 'react-native-reanimated';
 import { COLORS, FONTS } from '../constants/theme';
 
 interface BrandedLoadingProps {
@@ -11,45 +20,64 @@ export const BrandedLoading: React.FC<BrandedLoadingProps> = ({
   message,
   fullScreen = true
 }) => {
-  const dot1 = useRef(new Animated.Value(0)).current;
-  const dot2 = useRef(new Animated.Value(0)).current;
-  const dot3 = useRef(new Animated.Value(0)).current;
+  const dot1 = useSharedValue(0);
+  const dot2 = useSharedValue(0);
+  const dot3 = useSharedValue(0);
 
   useEffect(() => {
-    const anim1 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(0),
-        Animated.timing(dot1, { toValue: -15, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.timing(dot1, { toValue: 0, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.delay(400),
-      ])
+    dot1.value = withRepeat(
+      withSequence(
+        withTiming(-15, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+        withDelay(400, withTiming(0, { duration: 0 }))
+      ),
+      -1,
+      false
     );
-    const anim2 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(150),
-        Animated.timing(dot2, { toValue: -15, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.timing(dot2, { toValue: 0, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.delay(400),
-      ])
+
+    dot2.value = withDelay(
+      150,
+      withRepeat(
+        withSequence(
+          withTiming(-15, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+          withDelay(400, withTiming(0, { duration: 0 }))
+        ),
+        -1,
+        false
+      )
     );
-    const anim3 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(300),
-        Animated.timing(dot3, { toValue: -15, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.timing(dot3, { toValue: 0, duration: 300, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.delay(400),
-      ])
+
+    dot3.value = withDelay(
+      300,
+      withRepeat(
+        withSequence(
+          withTiming(-15, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0, { duration: 300, easing: Easing.inOut(Easing.ease) }),
+          withDelay(400, withTiming(0, { duration: 0 }))
+        ),
+        -1,
+        false
+      )
     );
-    anim1.start(); anim2.start(); anim3.start();
-    return () => { anim1.stop(); anim2.stop(); anim3.stop(); };
-  }, [dot1, dot2, dot3]);
+  }, []);
+
+  const dot1Style = useAnimatedStyle(() => ({
+    transform: [{ translateY: dot1.value }],
+  }));
+  const dot2Style = useAnimatedStyle(() => ({
+    transform: [{ translateY: dot2.value }],
+  }));
+  const dot3Style = useAnimatedStyle(() => ({
+    transform: [{ translateY: dot3.value }],
+  }));
 
   return (
     <View style={[styles.container, fullScreen && styles.fullScreen]}>
       <View style={styles.loaderContainer}>
-        <Animated.View style={[styles.dot, { transform: [{ translateY: dot1 }] }]} />
-        <Animated.View style={[styles.dot, { transform: [{ translateY: dot2 }] }]} />
-        <Animated.View style={[styles.dot, { transform: [{ translateY: dot3 }] }]} />
+        <Animated.View style={[styles.dot, dot1Style]} />
+        <Animated.View style={[styles.dot, dot2Style]} />
+        <Animated.View style={[styles.dot, dot3Style]} />
       </View>
 
       {message && (

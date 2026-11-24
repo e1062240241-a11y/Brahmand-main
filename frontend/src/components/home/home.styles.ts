@@ -95,12 +95,10 @@ export const styles = StyleSheet.create({
         paddingTop: Platform.OS === 'android' ? 4 : 0,
     },
     headerLeft: {
-        flexDirection: 'column',
+        flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        marginLeft: Platform.OS === 'android' ? -2 : -4,
-        marginRight: 6,
-        zIndex: 10,
+        flex: Platform.OS === 'android' ? undefined : 1,
+        marginRight: 10,
     },
     headerRight: {
         flexDirection: 'row',

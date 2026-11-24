@@ -1,14 +1,21 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Animated,
   Platform,
   StyleProp,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withRepeat,
+  withSequence,
+  withDelay,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -30,18 +37,15 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
 }) => {
   const router = useRouter();
 
-  // Animations
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const sparkleAnim = useRef(new Animated.Value(1)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  // Animations on UI thread
+  const progressAnim = useSharedValue(0);
+  const sparkleScale = useSharedValue(1);
+  const pulseScale = useSharedValue(1);
 
   useEffect(() => {
     // 1. Progress Bar Fill Animation (0% to target progress)
-    Animated.timing(progressAnim, {
-      toValue: Math.min(Math.max(progress, 0), 100) / 100,
-      duration: 1200,
-      useNativeDriver: false,
-    }).start();
+    const targetProgress = Math.min(Math.max(progress, 0), 100);
+    progressAnim.value = withTiming(targetProgress, { duration: 1200 });
 
     // Auto dismiss if configured
     let dismissTimer: NodeJS.Timeout | null = null;
@@ -51,48 +55,30 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
       }, autoDismissMs);
     }
 
-    // 2. Sparkle Pulse/Rotate Loop
-    const sparkleLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(sparkleAnim, {
-          toValue: 1.25,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-        Animated.timing(sparkleAnim, {
-          toValue: 1.0,
-          duration: 700,
-          useNativeDriver: true,
-        }),
-      ])
+    // 2. Sparkle Pulse Loop on UI thread
+    sparkleScale.value = withRepeat(
+      withSequence(
+        withTiming(1.25, { duration: 700 }),
+        withTiming(1.0, { duration: 700 })
+      ),
+      -1,
+      true
     );
 
-    // 3. CTA Button Pulse Every ~2.5 Seconds
-    const pulseLoop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(1800),
-        Animated.timing(pulseAnim, {
-          toValue: 1.04,
-          duration: 350,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1.0,
-          duration: 350,
-          useNativeDriver: true,
-        }),
-      ])
+    // 3. CTA Button Pulse on UI thread
+    pulseScale.value = withRepeat(
+      withSequence(
+        withDelay(1800, withTiming(1.04, { duration: 350 })),
+        withTiming(1.0, { duration: 350 })
+      ),
+      -1,
+      false
     );
-
-    sparkleLoop.start();
-    pulseLoop.start();
 
     return () => {
       if (dismissTimer) clearTimeout(dismissTimer);
-      sparkleLoop.stop();
-      pulseLoop.stop();
     };
-  }, [progress, progressAnim, sparkleAnim, pulseAnim, autoDismissMs, onClose]);
+  }, [progress, autoDismissMs, onClose]);
 
   const handlePress = () => {
     if (onEditProfile) {
@@ -102,10 +88,17 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
     }
   };
 
-  const progressWidth = progressAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
+  const progressStyle = useAnimatedStyle(() => ({
+    width: `${progressAnim.value}%`,
+  }));
+
+  const sparkleStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: sparkleScale.value }],
+  }));
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulseScale.value }],
+  }));
 
   return (
     <View style={[styles.cardContainer, style]}>
@@ -114,7 +107,7 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
         <Animated.View
           style={[
             styles.sparkleBg,
-            { transform: [{ scale: sparkleAnim }] },
+            sparkleStyle,
           ]}
         >
           <Ionicons name="sparkles" size={22} color="#F97316" />
@@ -147,7 +140,7 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
 
         {/* Outer Bar Track */}
         <View style={styles.progressTrack}>
-          <Animated.View style={[styles.progressFillContainer, { width: progressWidth }]}>
+          <Animated.View style={[styles.progressFillContainer, progressStyle]}>
             <LinearGradient
               colors={['#FF8D57', '#F97316']}
               start={{ x: 0, y: 0 }}
@@ -159,7 +152,7 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
       </View>
 
       {/* CTA Pulsing Button */}
-      <Animated.View style={{ transform: [{ scale: pulseAnim }], width: '100%', marginTop: 20 }}>
+      <Animated.View style={[{ width: '100%', marginTop: 20 }, pulseStyle]}>
         <TouchableOpacity
           activeOpacity={0.85}
           style={styles.ctaButtonWrapper}

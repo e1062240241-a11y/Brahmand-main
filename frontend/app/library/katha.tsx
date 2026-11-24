@@ -15,9 +15,18 @@ import {
   StatusBar,
   AppState,
   AppStateStatus,
-  Animated,
   Share,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedScrollHandler,
+  withSequence,
+  withTiming,
+  withSpring,
+  interpolate,
+  Extrapolation,
+} from 'react-native-reanimated';
 import { shareContent } from '../../src/utils/shareFestivalCard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, Stack , useIsFocused } from 'expo-router';
@@ -215,8 +224,8 @@ export default function KathaPage() {
   const [duration, setDuration] = useState(0);
   const [seekBarWidth, setSeekBarWidth] = useState(1);
   const hideControlsTimer = useRef<any>(null);
-  const playScale = useRef(new Animated.Value(1)).current;
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const playScale = useSharedValue(1);
+  const scrollY = useSharedValue(0);
   const [userSelectedEpisode, setUserSelectedEpisode] = useState<KathaEpisode | null>(null);
   const [epDurations, setEpDurations] = useState<Record<string, string>>({});
 
@@ -428,19 +437,10 @@ export default function KathaPage() {
 
   const togglePlayPause = useCallback(() => {
     resetControlsTimer();
-    Animated.sequence([
-      Animated.timing(playScale, {
-        toValue: 0.75,
-        duration: 90,
-        useNativeDriver: true,
-      }),
-      Animated.spring(playScale, {
-        toValue: 1,
-        friction: 4,
-        tension: 120,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    playScale.value = withSequence(
+      withTiming(0.75, { duration: 90 }),
+      withSpring(1, { damping: 12, stiffness: 220 })
+    );
 
     if (!isPlayerValid(player)) return;
     try {
@@ -738,7 +738,7 @@ export default function KathaPage() {
               onPress={togglePlayPause}
               style={{ alignSelf: 'center', padding: 20 }}
             >
-              <Animated.View style={{ transform: [{ scale: playScale }] }}>
+              <Reanimated.View style={playScaleAnimatedStyle}>
                 <Ionicons
                   name={isPlaying ? "pause" : "play"}
                   size={52}
@@ -750,7 +750,7 @@ export default function KathaPage() {
                     textShadowRadius: 6,
                   }}
                 />
-              </Animated.View>
+              </Reanimated.View>
             </Pressable>
 
             <View style={styles.hotstarBottomBar} pointerEvents="box-none">
@@ -821,13 +821,37 @@ export default function KathaPage() {
     );
   };
 
-  const handleScroll = useMemo(
-    () => Animated.event(
-      [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-      { useNativeDriver: true }
-    ),
-    [scrollY]
-  );
+  const playScaleAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: playScale.value }],
+  }));
+
+  const playerParallaxAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      transform: [
+        {
+          scale: interpolate(scrollY.value, [0, 180], [1, 0.93], Extrapolation.CLAMP),
+        },
+        {
+          translateY: interpolate(scrollY.value, [0, 200], [0, 15], Extrapolation.CLAMP),
+        },
+      ],
+    };
+  });
+
+  const backdropDimAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
+    return {
+      opacity: interpolate(scrollY.value, [0, 150, 400], [0, 0.15, 0.35], Extrapolation.CLAMP),
+    };
+  });
+
+  const onKathaScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      scrollY.value = event.contentOffset.y;
+    },
+  });
 
   return (
     <View style={styles.container}>
@@ -863,12 +887,12 @@ export default function KathaPage() {
         </TouchableOpacity>
       </View>
 
-      <Animated.ScrollView
+      <Reanimated.ScrollView
         ref={scrollViewRef}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
-        onScroll={handleScroll}
+        onScroll={onKathaScroll}
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FF6B00" />
@@ -916,27 +940,7 @@ export default function KathaPage() {
               </TouchableOpacity>
             </View>
 
-            <Animated.View style={[
-              styles.playerContainer,
-              {
-                transform: [
-                  {
-                    scale: scrollY.interpolate({
-                      inputRange: [0, 180],
-                      outputRange: [1, 0.93],
-                      extrapolate: 'clamp',
-                    }),
-                  },
-                  {
-                    translateY: scrollY.interpolate({
-                      inputRange: [0, 200],
-                      outputRange: [0, 15],
-                      extrapolate: 'clamp',
-                    }),
-                  },
-                ],
-              }
-            ]}>
+            <Reanimated.View style={[styles.playerContainer, playerParallaxAnimatedStyle]}>
               {isListenMode ? (
                 <KathaVisualizerView
                   episode={userSelectedEpisode || activeEpisode || storeActiveEpisode}
@@ -954,23 +958,17 @@ export default function KathaPage() {
               ) : (
                 <View style={{ borderRadius: 18, overflow: 'hidden', backgroundColor: '#000000', position: 'relative' }}>
                   {renderPlayerContent(false)}
-                  <Animated.View
+                  <Reanimated.View
                     pointerEvents="none"
                     style={[
                       StyleSheet.absoluteFillObject,
-                      {
-                        backgroundColor: '#000000',
-                        opacity: scrollY.interpolate({
-                          inputRange: [0, 150, 400],
-                          outputRange: [0, 0.15, 0.35],
-                          extrapolate: 'clamp',
-                        }),
-                      },
+                      { backgroundColor: '#000000' },
+                      backdropDimAnimatedStyle,
                     ]}
                   />
                 </View>
               )}
-            </Animated.View>
+            </Reanimated.View>
 
             <View style={styles.activeDetails}>
               {status.is_live && isUserSelectedOldEpisode && (
@@ -1136,7 +1134,7 @@ export default function KathaPage() {
             )}
           </View>
         )}
-      </Animated.ScrollView>
+      </Reanimated.ScrollView>
     </View>
   );
 }

@@ -12,6 +12,7 @@ import {View,
   Keyboard,
   Image,
   FlatList} from 'react-native';
+import Animated from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -1363,7 +1364,7 @@ export const VendorRegistrationModal: React.FC<VendorRegistrationModalProps> = (
             )}
 
             {/* Categories FlatList */}
-            <FlatList
+            <Animated.FlatList
               extraData={selectedTempCategoriesSet}
               // OPT: Use useMemo for list data to preserve referential equality and prevent re-renders
               data={React.useMemo(() => {
@@ -1425,6 +1426,7 @@ export const VendorRegistrationModal: React.FC<VendorRegistrationModalProps> = (
               style={styles.selectorFlatList}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
             />
 
             {/* Done Button */}

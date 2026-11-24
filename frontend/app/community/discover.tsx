@@ -12,9 +12,14 @@ import {
   FlatList,
   Platform,
   RefreshControl,
-  Animated,
   Easing,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { OmSpinner, OmRefreshControl } from '../../src/components/CustomRefreshControl';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -66,27 +71,28 @@ export default function DiscoverCommunitiesScreen() {
   const isHindi = user?.language === 'hi';
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const androidRefreshAnim = useRef(new Animated.Value(0)).current;
+  const androidRefreshAnim = useSharedValue(0);
+
+  const androidRefreshAnimatedStyle = useAnimatedStyle(() => {
+    return {
+      height: androidRefreshAnim.value * 52,
+      opacity: androidRefreshAnim.value,
+      overflow: 'hidden',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '100%',
+    };
+  });
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       if (refreshing) {
-        Animated.spring(androidRefreshAnim, {
-          toValue: 1,
-          friction: 8,
-          tension: 40,
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withSpring(1, { damping: 14, stiffness: 100 });
       } else {
-        Animated.timing(androidRefreshAnim, {
-          toValue: 0,
-          duration: 250,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withTiming(0, { duration: 250 });
       }
     }
-  }, [refreshing, androidRefreshAnim]);
+  }, [refreshing]);
   const [searchQuery, setSearchQuery] = useState('');
   const [createdGroups, setCreatedGroups] = useState<Community[]>([]);
   const [filteredGroups, setFilteredGroups] = useState<Community[]>([]);
@@ -481,24 +487,11 @@ export default function DiscoverCommunitiesScreen() {
           }
         >
           {Platform.OS === 'android' ? (
-            <Animated.View
-              style={{
-                height: androidRefreshAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 52],
-                }),
-                opacity: androidRefreshAnim.interpolate({
-                  inputRange: [0, 0.4, 1],
-                  outputRange: [0, 0.5, 1],
-                }),
-                overflow: 'hidden',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '100%',
-              }}
+            <Reanimated.View
+              style={androidRefreshAnimatedStyle}
             >
               <OmSpinner refreshing={refreshing} size={36} />
-            </Animated.View>
+            </Reanimated.View>
           ) : (
             <View style={{ width: '100%', height: 48, marginTop: -48, alignItems: 'center', justifyContent: 'center' }}>
               <OmSpinner refreshing={refreshing} size={36} />

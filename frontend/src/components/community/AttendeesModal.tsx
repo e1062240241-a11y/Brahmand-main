@@ -8,6 +8,7 @@ import {
   StyleSheet,
   ListRenderItem,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '../Avatar';
 import { CustomLoader } from '../CustomLoader';
@@ -66,11 +67,12 @@ export const AttendeesModal: React.FC<AttendeesModalProps> = React.memo(
             {attendeesLoading ? (
               <CustomLoader size={50} fullScreen={false} />
             ) : (
-              <FlatList
+              <Animated.FlatList
                 data={attendeesList}
                 keyExtractor={keyExtractor}
                 renderItem={renderAttendeeItem}
                 ListEmptyComponent={renderEmptyAttendees}
+                scrollEventThrottle={16}
               />
             )}
           </View>

@@ -1,5 +1,14 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, View } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  Easing,
+  interpolate,
+} from 'react-native-reanimated';
 import Svg, {
   Defs,
   LinearGradient as SvgLinearGradient,
@@ -50,53 +59,36 @@ export const ChhathPujaHalfSun: React.FC<Props> = React.memo(({
   width = Platform.OS === 'android' ? 54 : 58,
   height = Platform.OS === 'android' ? 22 : 24,
 }) => {
-  // Gentle solar corona breathing pulse
-  const glowAnim = useRef(new Animated.Value(0)).current;
+  // Gentle solar corona breathing pulse on UI thread
+  const glowAnim = useSharedValue(0);
 
   useEffect(() => {
-    const glowLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowAnim, {
-          toValue: 1,
-          duration: 1800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(glowAnim, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ])
+    glowAnim.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 1800, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
     );
-    glowLoop.start();
+  }, []);
 
-    return () => {
-      glowLoop.stop();
-    };
-  }, [glowAnim]);
-
-  const auraScale = glowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.96, 1.04],
-  });
-
-  const auraOpacity = glowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.75, 1],
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(glowAnim.value, [0, 1], [0.96, 1.04]) }],
+    opacity: interpolate(glowAnim.value, [0, 1], [0.75, 1]),
+  }));
 
   return (
     <Animated.View
-      style={{
-        width,
-        height,
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        transform: [{ scale: auraScale }],
-        opacity: auraOpacity,
-      }}
+      style={[
+        {
+          width,
+          height,
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+        },
+        animatedStyle,
+      ]}
       pointerEvents="none"
     >
       <Svg width={width} height={height} viewBox="0 0 68 28">

@@ -12,12 +12,21 @@ import {
   Platform,
   Alert,
   TextInput,
-  Animated,
   Keyboard,
   Pressable,
   ScrollView,
   DeviceEventEmitter, KeyboardAvoidingView, Share, ActionSheetIOS, BackHandler, Easing
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  interpolate,
+  Easing as ReanimatedEasing,
+  runOnJS,
+  useAnimatedScrollHandler,
+} from 'react-native-reanimated';
 import { OmSpinner, OmRefreshControl } from '../../src/components/CustomRefreshControl';
 import { TopStatusScrim } from '../../src/components/TopStatusScrim';
 import { useTabBar } from '../../src/contexts/TabBarContext';
@@ -101,14 +110,8 @@ export default function ProfileScreen() {
   const lastLoadedUserIdRef = useRef<string | null>(null);
   const requestSequenceRef = useRef(0); // ponytail: track request sequence to avoid race conditions
   const isFetchingRef = useRef(false); // ponytail: track fetch state to prevent overlapping calls
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const scrollY = useSharedValue(0);
   const onProfileScrollTabBar = useScrollToHideTabBar();
-
-  const navTitleOpacity = scrollY.interpolate({
-    inputRange: [100, 180],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
 
   const isNavigatingRef = useRef(false);
   const safeNavigate = useCallback((action: () => void | Promise<void>, cooldown = 800) => {
@@ -212,27 +215,26 @@ export default function ProfileScreen() {
   const [posts, setPosts] = useState<any[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const androidRefreshAnim = useRef(new Animated.Value(0)).current;
+  const androidRefreshAnim = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       if (refreshing) {
-        Animated.spring(androidRefreshAnim, {
-          toValue: 1,
-          friction: 8,
-          tension: 40,
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withSpring(1, { damping: 12, stiffness: 80 });
       } else {
-        Animated.timing(androidRefreshAnim, {
-          toValue: 0,
+        androidRefreshAnim.value = withTiming(0, {
           duration: 250,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: false,
-        }).start();
+          easing: ReanimatedEasing.out(ReanimatedEasing.ease),
+        });
       }
     }
   }, [refreshing, androidRefreshAnim]);
+
+  const androidRefreshStyle = useAnimatedStyle(() => ({
+    height: interpolate(androidRefreshAnim.value, [0, 1], [0, 52]),
+    opacity: interpolate(androidRefreshAnim.value, [0, 0.4, 1], [0, 0.5, 1]),
+  }));
+
   const [hasMore, setHasMore] = useState(true);
   const [offset, setOffset] = useState(0);
   const offsetRef = useRef(0);
@@ -241,30 +243,43 @@ export default function ProfileScreen() {
   const LIMIT = 15;
 
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const settingsSheetAnim = useRef(new Animated.Value(600)).current;
+  const settingsSheetAnim = useSharedValue(600);
+  const settingsScrollY = useSharedValue(0);
+
+  const onSettingsScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      settingsScrollY.value = event.contentOffset.y;
+    },
+  });
 
   const openSettingsModal = useCallback(() => {
     setShowSettingsModal(true);
-    settingsSheetAnim.setValue(600);
-    Animated.spring(settingsSheetAnim, {
-      toValue: 0,
+    settingsSheetAnim.value = 600;
+    settingsSheetAnim.value = withSpring(0, {
       damping: 24,
       mass: 0.8,
       stiffness: 220,
-      useNativeDriver: true,
-    }).start();
+    });
   }, [settingsSheetAnim]);
 
   const closeSettingsModal = useCallback((onFinished?: () => void) => {
-    Animated.timing(settingsSheetAnim, {
-      toValue: 600,
-      duration: 180,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowSettingsModal(false);
-      if (onFinished) onFinished();
+    settingsSheetAnim.value = withTiming(600, { duration: 180 }, (finished) => {
+      if (finished) {
+        runOnJS(setShowSettingsModal)(false);
+        if (onFinished) {
+          runOnJS(onFinished)();
+        }
+      }
     });
   }, [settingsSheetAnim]);
+
+  const settingsSheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: settingsSheetAnim.value }],
+  }));
+
+  const settingsBackdropStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(settingsSheetAnim.value, [0, 600], [1, 0]),
+  }));
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -1613,14 +1628,16 @@ export default function ProfileScreen() {
           onRequestClose={() => closeSettingsModal()}
         >
           <View style={styles.settingsModalContainer}>
-            <Pressable
-              style={styles.settingsBackdrop}
-              onPress={() => closeSettingsModal()}
-            />
+            <Animated.View style={[styles.settingsBackdrop, settingsBackdropStyle]}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => closeSettingsModal()}
+              />
+            </Animated.View>
             <Animated.View
               style={[
                 styles.settingsSheet,
-                { transform: [{ translateY: settingsSheetAnim }] }
+                settingsSheetStyle,
               ]}
             >
               <View style={styles.settingsHeader}>
@@ -1642,10 +1659,13 @@ export default function ProfileScreen() {
                   <Ionicons name="close" size={24} color="#000000" />
                 </Pressable>
               </View>
-              <ScrollView
+              <Animated.ScrollView
                 style={{ flex: 1 }}
                 showsVerticalScrollIndicator={false}
-                bounces={false}
+                bounces={true}
+                overScrollMode="always"
+                scrollEventThrottle={16}
+                onScroll={onSettingsScroll}
                 contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 28) + 40 }}
               >
                 {SETTINGS_SECTIONS.map((section: any) => (
@@ -1727,7 +1747,7 @@ export default function ProfileScreen() {
                     })}
                   </View>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             </Animated.View>
           </View>
         </Modal>
@@ -1793,7 +1813,7 @@ export default function ProfileScreen() {
           }}
           numColumns={3}
           onScroll={(event: any) => {
-            scrollY.setValue(event.nativeEvent.contentOffset.y);
+            scrollY.value = event.nativeEvent.contentOffset.y;
             onProfileScrollTabBar(event);
           }}
           scrollEventThrottle={16}
@@ -1801,20 +1821,15 @@ export default function ProfileScreen() {
             <View style={{ width: '100%', overflow: 'visible', alignItems: 'center' }}>
               {Platform.OS === 'android' ? (
                 <Animated.View
-                  style={{
-                    height: androidRefreshAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0, 52],
-                    }),
-                    opacity: androidRefreshAnim.interpolate({
-                      inputRange: [0, 0.4, 1],
-                      outputRange: [0, 0.5, 1],
-                    }),
-                    overflow: 'hidden',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '100%',
-                  }}
+                  style={[
+                    {
+                      overflow: 'hidden',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '100%',
+                    },
+                    androidRefreshStyle,
+                  ]}
                 >
                   <OmSpinner refreshing={refreshing} size={36} />
                 </Animated.View>

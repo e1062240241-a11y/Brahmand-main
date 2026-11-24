@@ -6,12 +6,18 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  Animated,
   Platform,
   Dimensions,
   ViewStyle,
   TextStyle
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -25,9 +31,9 @@ import { Avatar } from '../src/components/Avatar';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // --- 1. Shimmer/Skeleton Loader Component ---
-const SkeletonCard = ({ opacity }: { opacity: Animated.Value }) => {
+const SkeletonCard = ({ animatedStyle }: { animatedStyle: any }) => {
   return (
-    <Animated.View style={[styles.tweetCard, { opacity }]}>
+    <Animated.View style={[styles.tweetCard, animatedStyle]}>
       <View style={styles.tweetHeader}>
         <View style={styles.skeletonAvatar} />
         <View style={styles.skeletonHeaderText}>
@@ -43,33 +49,29 @@ const SkeletonCard = ({ opacity }: { opacity: Animated.Value }) => {
 };
 
 const SkeletonLoader = () => {
-  const opacity = useRef(new Animated.Value(0.4)).current;
+  const opacity = useSharedValue(0.4);
 
   useEffect(() => {
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 900,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0.4,
-          duration: 900,
-          useNativeDriver: true,
-        }),
-      ])
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 900 }),
+        withTiming(0.4, { duration: 900 })
+      ),
+      -1,
+      true
     );
-    anim.start();
-    return () => anim.stop();
   }, [opacity]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
 
   return (
     <View style={styles.skeletonContainer}>
-      <SkeletonCard opacity={opacity} />
-      <SkeletonCard opacity={opacity} />
-      <SkeletonCard opacity={opacity} />
-      <SkeletonCard opacity={opacity} />
+      <SkeletonCard animatedStyle={animatedStyle} />
+      <SkeletonCard animatedStyle={animatedStyle} />
+      <SkeletonCard animatedStyle={animatedStyle} />
+      <SkeletonCard animatedStyle={animatedStyle} />
     </View>
   );
 };

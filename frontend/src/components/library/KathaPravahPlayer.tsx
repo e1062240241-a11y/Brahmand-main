@@ -235,7 +235,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   const silentClockRef = useRef(0);
   const segChangedAtRef = useRef(0);
   const blockYsRef = useRef<Record<string, number>>({});
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<any>(null);
 
   const currentSegment: KathaSegment | null = segments[segIndex] || null;
   const blocks = useMemo(
@@ -751,11 +751,12 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
             </View>
 
             {/* ── Narration content ── */}
-            <ScrollView
+            <Animated.ScrollView
               ref={scrollRef}
               style={styles.contentScroll}
               contentContainerStyle={styles.contentContainer}
               showsVerticalScrollIndicator={false}
+              scrollEventThrottle={16}
             >
               {isComplete ? (
                 <View style={styles.completeCard}>
@@ -849,7 +850,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
                   )}
                 </>
               )}
-            </ScrollView>
+            </Animated.ScrollView>
 
             {/* ── Transport controls ── */}
             <View style={[styles.controlsBar, { paddingBottom: insets.bottom + 14 }]}>

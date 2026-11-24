@@ -13,13 +13,21 @@ import {
   Alert,
   Share,
   TextInput,
-  Animated,
   KeyboardAvoidingView,
   Keyboard,
   BackHandler,
   useWindowDimensions,
   Easing,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  interpolate,
+  Extrapolation,
+  Easing as ReanimatedEasing,
+} from 'react-native-reanimated';
 import { OmSpinner, OmRefreshControl } from '../../src/components/CustomRefreshControl';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -64,17 +72,15 @@ const UserProfileScreen = () => {
   const { user } = useAuthStore();
   const currentUserId = user?.id;
   const insets = useSafeAreaInsets();
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const scrollY = useSharedValue(0);
   const activeUserIdRef = useRef<string | undefined>(profileUserId);
   const requestSequenceRef = useRef(0); // ponytail: track request sequence to avoid race conditions
   const isFetchingRef = useRef(false); // ponytail: track fetch state to prevent overlapping calls
   const detailFlatListRef = useRef<FlatList>(null);
 
-  const headerTitleOpacity = scrollY.interpolate({
-    inputRange: [50, 150],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
+  const headerTitleStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [50, 150], [0, 1], Extrapolation.CLAMP),
+  }));
 
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -88,27 +94,25 @@ const UserProfileScreen = () => {
   const [posts, setPosts] = useState<any[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const androidRefreshAnim = useRef(new Animated.Value(0)).current;
+  const androidRefreshAnim = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       if (refreshing) {
-        Animated.spring(androidRefreshAnim, {
-          toValue: 1,
-          friction: 8,
-          tension: 40,
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withSpring(1, { damping: 12, stiffness: 80 });
       } else {
-        Animated.timing(androidRefreshAnim, {
-          toValue: 0,
+        androidRefreshAnim.value = withTiming(0, {
           duration: 250,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: false,
-        }).start();
+          easing: ReanimatedEasing.out(ReanimatedEasing.ease),
+        });
       }
     }
   }, [refreshing, androidRefreshAnim]);
+
+  const androidRefreshStyle = useAnimatedStyle(() => ({
+    height: interpolate(androidRefreshAnim.value, [0, 1], [0, 52]),
+    opacity: interpolate(androidRefreshAnim.value, [0, 0.4, 1], [0, 0.5, 1]),
+  }));
   const [hasMore, setHasMore] = useState(true);
   const [offset, setOffset] = useState(0);
   const LIMIT = 30;
@@ -1022,20 +1026,15 @@ const UserProfileScreen = () => {
     <View style={styles.headerContent}>
       {Platform.OS === 'android' ? (
         <Animated.View
-          style={{
-            height: androidRefreshAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, 52],
-            }),
-            opacity: androidRefreshAnim.interpolate({
-              inputRange: [0, 0.4, 1],
-              outputRange: [0, 0.5, 1],
-            }),
-            overflow: 'hidden',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: '100%',
-          }}
+          style={[
+            {
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '100%',
+            },
+            androidRefreshStyle,
+          ]}
         >
           <OmSpinner refreshing={refreshing} size={36} />
         </Animated.View>
@@ -1448,7 +1447,7 @@ const UserProfileScreen = () => {
         >
           <Ionicons name="chevron-back" size={28} color={COLORS.text} />
         </TouchableOpacity>
-        <Animated.Text style={[styles.navTitle, { opacity: headerTitleOpacity }]}>
+        <Animated.Text style={[styles.navTitle, headerTitleStyle]}>
           {profile?.sl_id || 'Profile'}
         </Animated.Text>
         <TouchableOpacity style={styles.navIcon} onPress={() => setUserMenuVisible(true)}>
@@ -1466,10 +1465,9 @@ const UserProfileScreen = () => {
           return `profile-post-${item.id}`;
         }}
         numColumns={3}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
-        )}
+        onScroll={(event) => {
+          scrollY.value = event.nativeEvent.contentOffset.y;
+        }}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingTop: insets.top + 60 }}
         ListHeaderComponent={ListHeader}

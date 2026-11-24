@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useRouter } from 'expo-router';
 import {
-  Animated,
   Easing,
   StyleSheet,
   Text,
@@ -10,6 +9,18 @@ import {
   View,
   StatusBar,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withDelay,
+  interpolate,
+  Extrapolation,
+  Easing as ReanimatedEasing,
+  SharedValue,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -31,6 +42,53 @@ const WORD_TIMING_MS = [
 const TOTAL_MANTRA_DURATION = 29276;
 
 const BG_MUSIC = 'https://brahmandfeed23.b-cdn.net/audio/gayatri_mantra.m4a';
+
+const MantraWordItem = React.memo(({
+  word,
+  index,
+  activeIndexAnim,
+  isCurrent,
+}: {
+  word: string;
+  index: number;
+  activeIndexAnim: SharedValue<number>;
+  isCurrent: boolean;
+}) => {
+  const animatedWordStyle = useAnimatedStyle(() => {
+    'worklet';
+    const scale = interpolate(
+      activeIndexAnim.value,
+      [index - 0.8, index, index + 0.8],
+      [0.95, 1.18, 0.95],
+      Extrapolation.CLAMP
+    );
+    const opacity = interpolate(
+      activeIndexAnim.value,
+      [index - 0.8, index, index + 0.8],
+      [0.22, 1, 0.22],
+      Extrapolation.CLAMP
+    );
+    return {
+      transform: [{ scale }],
+      opacity,
+    };
+  });
+
+  return (
+    <Reanimated.Text
+      style={[
+        styles.mantraWord,
+        animatedWordStyle,
+        {
+          textShadowColor: isCurrent ? '#ffd770' : 'transparent',
+          textShadowRadius: isCurrent ? 24 : 0,
+        },
+      ]}
+    >
+      {word}
+    </Reanimated.Text>
+  );
+});
 
 export const LiveMantraRoom = () => {
   const router = useRouter();
@@ -83,57 +141,47 @@ export const LiveMantraRoom = () => {
     }
   }, [playerStatus?.currentTime, playerStatus?.duration, currentIndex, isHolding]);
 
-  const activeIndexAnim = useRef(new Animated.Value(0)).current;
-  const glowOpacity = useRef(new Animated.Value(0.3)).current;
-  const upcomingFade = useRef(new Animated.Value(0)).current;
+  const activeIndexAnim = useSharedValue(0);
+  const glowOpacity = useSharedValue(0.3);
+  const upcomingFade = useSharedValue(0);
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowOpacity, {
-          toValue: 0.9,
-          duration: 4000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(glowOpacity, {
-          toValue: 0.3,
-          duration: 4000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
+    glowOpacity.value = withRepeat(
+      withSequence(
+        withTiming(0.9, { duration: 4000, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withTiming(0.3, { duration: 4000, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) })
+      ),
+      -1,
+      true
+    );
   }, [glowOpacity]);
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(upcomingFade, {
-          toValue: 1,
-          duration: 2200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(upcomingFade, {
-          toValue: 0,
-          duration: 2200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.delay(1600),
-      ])
-    ).start();
+    upcomingFade.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2200, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withTiming(0, { duration: 2200, easing: ReanimatedEasing.inOut(ReanimatedEasing.ease) }),
+        withDelay(1600, withTiming(0, { duration: 10 }))
+      ),
+      -1,
+      false
+    );
   }, [upcomingFade]);
 
   useEffect(() => {
-    Animated.timing(activeIndexAnim, {
-      toValue: currentIndex,
-      duration: 900,
-      easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
-    }).start();
+    activeIndexAnim.value = withTiming(currentIndex, {
+      duration: 500,
+      easing: ReanimatedEasing.inOut(ReanimatedEasing.ease),
+    });
   }, [activeIndexAnim, currentIndex]);
+
+  const glowPulseStyle = useAnimatedStyle(() => ({
+    opacity: glowOpacity.value,
+  }));
+
+  const upcomingFadeStyle = useAnimatedStyle(() => ({
+    opacity: upcomingFade.value,
+  }));
 
   const handleClose = useCallback(() => {
     if (router.canGoBack?.()) {
@@ -198,44 +246,25 @@ export const LiveMantraRoom = () => {
 
         <View style={styles.centerContainer}>
           <View style={styles.glowRing}>
-            <Animated.View style={[styles.glowPulse, { opacity: glowOpacity }]} />
+            <Reanimated.View style={[styles.glowPulse, glowPulseStyle]} />
           </View>
 
           <View style={styles.mantraRow}>
-            {WORDS.map((word, index) => {
-              const scale = activeIndexAnim.interpolate({
-                inputRange: [index - 0.8, index, index + 0.8],
-                outputRange: [0.95, 1.18, 0.95],
-                extrapolate: 'clamp',
-              });
-              const opacity = activeIndexAnim.interpolate({
-                inputRange: [index - 0.8, index, index + 0.8],
-                outputRange: [0.22, 1, 0.22],
-                extrapolate: 'clamp',
-              });
-              return (
-                <Animated.Text
-                  key={`${word}-${index}`}
-                  style={[
-                    styles.mantraWord,
-                    {
-                      transform: [{ scale }],
-                      opacity,
-                      textShadowColor: index === currentIndex ? '#ffd770' : 'transparent',
-                      textShadowRadius: index === currentIndex ? 24 : 0,
-                    },
-                  ]}
-                >
-                  {word}
-                </Animated.Text>
-              );
-            })}
+            {WORDS.map((word, index) => (
+              <MantraWordItem
+                key={`${word}-${index}`}
+                word={word}
+                index={index}
+                activeIndexAnim={activeIndexAnim}
+                isCurrent={index === currentIndex}
+              />
+            ))}
           </View>
 
-          <Animated.View style={[styles.upcomingContainer, { opacity: upcomingFade }]}>
+          <Reanimated.View style={[styles.upcomingContainer, upcomingFadeStyle]}>
             <Text style={styles.upcomingLabel}>Upcoming Mantra</Text>
             <Text style={styles.upcomingText}>ॐ भूर्भुवः स्वः</Text>
-          </Animated.View>
+          </Reanimated.View>
 
           <View style={styles.controlPanel}>
             <TouchableOpacity

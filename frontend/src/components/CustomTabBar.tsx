@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, Image, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useAnimatedStyle, interpolate, useSharedValue, withSequence, withTiming, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, interpolate } from 'react-native-reanimated';
 import { useTabBar } from '../contexts/TabBarContext';
 import { Svg, Rect } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -160,14 +160,18 @@ export default function CustomTabBar({ state, descriptors, navigation }: any) {
   // ──────────────────────────────────────────────────────────────────────────
 
   const animatedStyle = useAnimatedStyle(() => {
-    const scale = interpolate(tabBarTranslateY.value, [0, 150], [1, 0.85], 'clamp');
+    const scale = interpolate(tabBarTranslateY.value, [0, 150], [1, 0.78], 'clamp');
+    const opacity = interpolate(tabBarTranslateY.value, [0, 150], [1, 0], 'clamp');
     const translateY = interpolate(
       tabBarTranslateY.value,
       [0, 150],
-      [0, Platform.OS === 'android' ? 15 : 20],
+      [0, Platform.OS === 'android' ? 30 : 35],
       'clamp'
     );
-    return { transform: [{ translateY }, { scale }] };
+    return {
+      opacity,
+      transform: [{ translateY }, { scale }],
+    };
   });
 
   const bottomPosition = Platform.OS === 'android'
@@ -299,7 +303,7 @@ export default function CustomTabBar({ state, descriptors, navigation }: any) {
   );
 }
 
-function TabItemContent({
+const TabItemContent = React.memo(function TabItemContent({
   routeName,
   isFocused,
   labelKey,
@@ -312,76 +316,31 @@ function TabItemContent({
   t: (key: string) => string;
   renderTabIcon: (name: string, focused: boolean) => React.ReactNode;
 }) {
-  const iconScale = useSharedValue(isFocused ? 1 : 0.85);
-  const fillProgress = useSharedValue(isFocused ? 1 : 0);
-  const textTranslateX = useSharedValue(isFocused ? 0 : 8);
-  const textOpacity = useSharedValue(isFocused ? 1 : 0);
-
-  React.useEffect(() => {
-    if (isFocused) {
-      iconScale.value = withSequence(
-        withTiming(1.22, { duration: 130 }),
-        withSpring(1, { damping: 12, stiffness: 220 })
-      );
-      fillProgress.value = withTiming(1, { duration: 280 });
-      textTranslateX.value = withTiming(0, { duration: 250 });
-      textOpacity.value = withTiming(1, { duration: 250 });
-    } else {
-      iconScale.value = withTiming(0.85, { duration: 150 });
-      fillProgress.value = withTiming(0, { duration: 180 });
-      textTranslateX.value = withTiming(8, { duration: 150 });
-      textOpacity.value = withTiming(0, { duration: 150 });
-    }
-  }, [isFocused]);
-
-  const animatedIconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: iconScale.value }],
-  }));
-
-  const activeFillStyle = useAnimatedStyle(() => {
-    const heightPercentage = interpolate(fillProgress.value, [0, 1], [0, 100]);
-    return {
-      height: `${heightPercentage}%`,
-    };
-  });
-
-  const animatedTextStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: textTranslateX.value }],
-    opacity: textOpacity.value,
-  }));
-
-  return isFocused ? (
-    <View style={styles.activeSlotContent}>
-      <Animated.View style={[styles.iconContainer, animatedIconStyle]}>
-        {/* Base inactive icon (white) */}
-        <View style={StyleSheet.absoluteFill}>
-          {renderTabIcon(routeName, false)}
+  if (isFocused) {
+    return (
+      <View style={styles.activeSlotContent}>
+        <View style={styles.iconContainer}>
+          {renderTabIcon(routeName, true)}
         </View>
+        <Text
+          style={styles.activeLabel}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {labelKey ? t(labelKey) : ''}
+        </Text>
+      </View>
+    );
+  }
 
-        {/* Top to Bottom Saffron Fill Layer */}
-        <Animated.View style={[styles.fillClipContainer, activeFillStyle]}>
-          <View style={styles.fillInnerIconWrapper}>
-            {renderTabIcon(routeName, true)}
-          </View>
-        </Animated.View>
-      </Animated.View>
-
-      <Animated.Text
-        style={[styles.activeLabel, animatedTextStyle]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-      >
-        {labelKey ? t(labelKey) : ''}
-      </Animated.Text>
-    </View>
-  ) : (
+  return (
     <View style={styles.inactiveSlotContent}>
-      <Animated.View style={[styles.iconContainer, animatedIconStyle]}>
+      <View style={styles.iconContainer}>
         {renderTabIcon(routeName, false)}
-      </Animated.View>
+      </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   outerContainer: {
@@ -430,19 +389,5 @@ const styles = StyleSheet.create({
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  fillClipContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    overflow: 'hidden',
-  },
-  fillInnerIconWrapper: {
-    width: 22,
-    height: 22,
-    position: 'absolute',
-    top: 0,
-    left: 0,
   },
 });

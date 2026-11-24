@@ -1,5 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View, TouchableOpacity, Platform, Image } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, Platform, Image } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  runOnJS,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { ToastMessage, useToastStore } from '../store/toastStore';
@@ -10,24 +17,13 @@ const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpaci
 
 const ToastItem = ({ toast }: { toast: ToastMessage }) => {
   const actions = toast.actions;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(-40)).current;
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(-40);
   const { hideToast } = useToastStore();
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        tension: 65,
-        friction: 10,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    opacity.value = withTiming(1, { duration: 350 });
+    translateY.value = withSpring(0, { damping: 14, stiffness: 120 });
 
     const duration = actions && actions.length > 0 ? 10000 : toast.duration;
 
@@ -39,21 +35,18 @@ const ToastItem = ({ toast }: { toast: ToastMessage }) => {
   }, []);
 
   const dismiss = () => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: -30,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      hideToast(toast.id);
+    opacity.value = withTiming(0, { duration: 250 });
+    translateY.value = withTiming(-30, { duration: 250 }, (finished) => {
+      if (finished) {
+        runOnJS(hideToast)(toast.id);
+      }
     });
   };
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
 
   const handleTap = () => {
     if (toast.onPress) {
@@ -79,9 +72,8 @@ const ToastItem = ({ toast }: { toast: ToastMessage }) => {
       activeOpacity={0.9}
       style={[
         styles.toastItem,
+        animatedStyle,
         {
-          opacity: fadeAnim,
-          transform: [{ translateY: slideAnim }],
           minHeight: 62,
           paddingRight: 11,
         },

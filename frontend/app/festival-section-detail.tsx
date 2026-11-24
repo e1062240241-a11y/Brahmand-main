@@ -1,6 +1,14 @@
 // accessibility: placeholder
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { View, ScrollView, ActivityIndicator, Text, StyleSheet, TouchableOpacity, Share, StatusBar, Platform, Animated, Easing, Image as RNImage } from 'react-native';
+import { View, ActivityIndicator, Text, StyleSheet, TouchableOpacity, Share, StatusBar, Platform, Image as RNImage } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  interpolate,
+  Extrapolation,
+  Easing,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +23,7 @@ import { useAuthStore } from '../src/store/authStore';
 import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system/legacy';
 import { CustomLoader } from '../src/components/CustomLoader';
+import { OmSpinner } from '../src/components/CustomRefreshControl';
 import { shareFestivalCard } from '../src/utils/shareFestivalCard';
 import { shareFestivalStoryPdf, generateFestivalStoryPdf, getTrackedBrahmandUrl } from '../src/utils/generateFestivalStoryPdf';
 import { getFestivalImage } from '../src/constants/festivalImages';
@@ -100,36 +109,27 @@ const FestivalSectionDetailPage = () => {
   const leafWishRef = useRef<any>(null);
   const diwaliWishRef = useRef<any>(null);
   const currentUser = useAuthStore((state) => state.user);
-  const loadingAnim = useRef(new Animated.Value(0)).current;
+  const loadingProgress = useSharedValue(0);
 
   useEffect(() => {
-    Animated.timing(loadingAnim, {
-      toValue: isSharing ? 1 : 0,
+    loadingProgress.value = withTiming(isSharing ? 1 : 0, {
       duration: 250,
       easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-      useNativeDriver: false,
-    }).start();
+    });
   }, [isSharing]);
 
-  const buttonWidth = loadingAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [92, 38],
-  });
+  const animatedShareButtonStyle = useAnimatedStyle(() => ({
+    width: interpolate(loadingProgress.value, [0, 1], [92, 38]),
+    paddingHorizontal: interpolate(loadingProgress.value, [0, 1], [12, 0]),
+  }));
 
-  const buttonPadding = loadingAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [12, 0],
-  });
+  const animatedShareContentStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(loadingProgress.value, [0, 0.35], [1, 0], Extrapolation.CLAMP),
+  }));
 
-  const contentOpacity = loadingAnim.interpolate({
-    inputRange: [0, 0.35],
-    outputRange: [1, 0],
-  });
-
-  const loaderOpacity = loadingAnim.interpolate({
-    inputRange: [0.5, 1],
-    outputRange: [0, 1],
-  });
+  const animatedShareLoaderStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(loadingProgress.value, [0.5, 1], [0, 1], Extrapolation.CLAMP),
+  }));
 
   useEffect(() => {
     const loadFestival = async () => {
@@ -477,9 +477,8 @@ const FestivalSectionDetailPage = () => {
                 style={[
                   styles.sharePdfButton, 
                   styles.storySharePdfButton,
+                  animatedShareButtonStyle,
                   {
-                    width: buttonWidth,
-                    paddingHorizontal: buttonPadding,
                     overflow: 'hidden',
                   }
                 ]}
@@ -487,9 +486,7 @@ const FestivalSectionDetailPage = () => {
                 <Animated.View
                   style={[
                     styles.sharePdfContent,
-                    {
-                      opacity: contentOpacity,
-                    }
+                    animatedShareContentStyle,
                   ]}
                   pointerEvents={isSharing ? 'none' : 'auto'}
                 >
@@ -504,17 +501,20 @@ const FestivalSectionDetailPage = () => {
                 </Animated.View>
 
                 <Animated.View
-                  style={{
-                    position: 'absolute',
-                    opacity: loaderOpacity,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                  style={[
+                    {
+                      position: 'absolute',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                    animatedShareLoaderStyle,
+                  ]}
                   pointerEvents="none"
                 >
-                  <ActivityIndicator
-                    size="small"
+                  <OmSpinner
+                    size={20}
                     color="#111827"
+                    refreshing={true}
                   />
                 </Animated.View>
               </Animated.View>
@@ -533,10 +533,11 @@ const FestivalSectionDetailPage = () => {
             onShareImage={handleSharePress}
           />
         ) : (
-          <ScrollView
+          <Animated.ScrollView
             contentContainerStyle={styles.container}
             showsVerticalScrollIndicator={false}
             bounces={false}
+            scrollEventThrottle={16}
           >
             <FestivalSectionDetailCard
               key={`detail-${decodeURIComponent(section)}`}
@@ -546,7 +547,7 @@ const FestivalSectionDetailPage = () => {
               onSharePdf={handleSharePdf}
               onShareImage={handleSharePress}
             />
-          </ScrollView>
+          </Animated.ScrollView>
         )}
       </SafeAreaView>
     );

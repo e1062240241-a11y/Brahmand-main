@@ -8,7 +8,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Pressable,
-  Animated,
   Image,
   Dimensions,
   Platform,
@@ -25,38 +24,7 @@ import { useTranslation } from '../src/utils/i18n';
 import { getCurrentHanumanStatus, getCurrentOtherJaapStatus } from '../src/features/live-mantra/schedule';
 import { AnimatedDoubleArrow } from '../src/components/AnimatedDoubleArrow';
 
-const SubtleJoinButton = ({ onPress, style, children }: any) => {
-  const scaleAnim = React.useRef(new Animated.Value(1)).current;
-
-  const handlePressIn = () => {
-    Animated.timing(scaleAnim, {
-      toValue: 0.95, // Smooth subtle press inward
-      duration: 70,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.timing(scaleAnim, {
-      toValue: 1, // Smooth linear return without bounce
-      duration: 100,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  return (
-    <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
-      <Pressable
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={onPress}
-        style={styles.exactJoinBtn}
-      >
-        {children}
-      </Pressable>
-    </Animated.View>
-  );
-};
+import { SubtleJoinButton } from '../src/components/SubtleJoinButton';
 
 const getMantraRoomName = (id: string) => {
   if (id === '1') return 'jaap_hanuman';

@@ -18,12 +18,19 @@ import {
   Dimensions,
   BackHandler,
   Alert,
-  Animated,
   Linking,
   AppState,
   TouchableWithoutFeedback,
   InteractionManager,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  runOnJS,
+  interpolate,
+} from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { useIsFocused , useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -595,7 +602,7 @@ const DirectMessageScreen = () => {
     isBlockedRef.current = isBlocked;
   }, [isBlocked]);
   const [reportUserModalVisible, setReportUserModalVisible] = useState(false);
-  const attachmentAnim = useRef(new Animated.Value(0)).current;
+  const attachmentAnim = useSharedValue(0);
 
   // Get picker media types function
   const getPickerMediaTypes = (mediaType: 'image' | 'video') => {
@@ -638,48 +645,49 @@ const DirectMessageScreen = () => {
   }, [router]);
 
   const [showOptions, setShowOptions] = useState(false);
-  const optionsSheetAnim = useRef(new Animated.Value(350)).current;
-  const optionsBackdropAnim = useRef(new Animated.Value(0)).current;
+  const optionsSheetAnim = useSharedValue(350);
+  const optionsBackdropAnim = useSharedValue(0);
 
   const openChatOptions = useCallback(() => {
     setShowOptions(true);
-    optionsSheetAnim.setValue(350);
-    optionsBackdropAnim.setValue(0);
-    Animated.parallel([
-      Animated.spring(optionsSheetAnim, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        useNativeDriver: true,
-      }),
-      Animated.timing(optionsBackdropAnim, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    optionsSheetAnim.value = withSpring(0, {
+      damping: 24,
+      mass: 0.8,
+      stiffness: 220,
+      overshootClamping: true,
+    });
+    optionsBackdropAnim.value = withTiming(1, { duration: 220 });
   }, [optionsSheetAnim, optionsBackdropAnim]);
 
   const closeChatOptions = useCallback((callback?: () => void) => {
-    Animated.parallel([
-      Animated.timing(optionsSheetAnim, {
-        toValue: 350,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(optionsBackdropAnim, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setShowOptions(false);
-      if (typeof callback === 'function') {
-        callback();
+    optionsBackdropAnim.value = withTiming(0, { duration: 180 });
+    optionsSheetAnim.value = withTiming(350, { duration: 180 }, (finished) => {
+      'worklet';
+      if (finished) {
+        runOnJS(setShowOptions)(false);
+        if (typeof callback === 'function') {
+          runOnJS(callback)();
+        }
       }
     });
   }, [optionsSheetAnim, optionsBackdropAnim]);
+
+  const optionsBackdropStyle = useAnimatedStyle(() => ({
+    opacity: optionsBackdropAnim.value,
+  }));
+
+  const optionsSheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: optionsSheetAnim.value }],
+  }));
+
+  const attachmentSheetStyle = useAnimatedStyle(() => ({
+    opacity: attachmentAnim.value,
+    transform: [
+      {
+        translateY: interpolate(attachmentAnim.value, [0, 1], [300, 0]),
+      },
+    ],
+  }));
 
   const executeClearChat = async () => {
     if (!conversationId) return;
@@ -1461,20 +1469,15 @@ const DirectMessageScreen = () => {
 
   const openAttachmentOptions = () => {
     setShowAttachmentOptions(true);
-    Animated.timing(attachmentAnim, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: true,
-    }).start();
+    attachmentAnim.value = withTiming(1, { duration: 180 });
   };
 
   const closeAttachmentOptions = () => {
-    Animated.timing(attachmentAnim, {
-      toValue: 0,
-      duration: 150,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowAttachmentOptions(false);
+    attachmentAnim.value = withTiming(0, { duration: 150 }, (finished) => {
+      'worklet';
+      if (finished) {
+        runOnJS(setShowAttachmentOptions)(false);
+      }
     });
   };
 
@@ -2140,25 +2143,25 @@ const DirectMessageScreen = () => {
           onRequestClose={() => closeChatOptions()}
         >
           <View style={styles.modalOverlay}>
-            <Animated.View
+            <Reanimated.View
               style={[
                 StyleSheet.absoluteFillObject,
                 {
                   backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                  opacity: optionsBackdropAnim,
                 },
+                optionsBackdropStyle,
               ]}
             >
               <Pressable style={StyleSheet.absoluteFill} onPress={() => closeChatOptions()} />
-            </Animated.View>
+            </Reanimated.View>
 
-            <Animated.View
+            <Reanimated.View
               style={[
                 styles.modalContent,
                 {
-                  transform: [{ translateY: optionsSheetAnim }],
                   paddingBottom: Platform.OS === 'android' ? Math.max(insets.bottom, SPACING.md) + 24 : Math.max(insets.bottom, SPACING.md),
                 },
+                optionsSheetStyle,
               ]}
             >
               {/* Grab Handle */}
@@ -2203,7 +2206,7 @@ const DirectMessageScreen = () => {
                 <Ionicons name="warning-outline" size={22} color="#1A1A1A" style={{ marginRight: 14 }} />
                 <Text style={styles.modalItemText}>{dmT('reportUser')}</Text>
               </Pressable>
-            </Animated.View>
+            </Reanimated.View>
           </View>
         </Modal>
 
@@ -2348,29 +2351,23 @@ const DirectMessageScreen = () => {
                 onPress={closeAttachmentOptions}
               >
                 <TouchableWithoutFeedback>
-                  <Animated.View
-                    style={{
-                      backgroundColor: '#FFFFFF',
-                      borderTopLeftRadius: 28,
-                      borderTopRightRadius: 28,
-                      paddingHorizontal: 24,
-                      paddingTop: 16,
-                      paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 36) : Math.max(insets.bottom + 20, 28),
-                      shadowColor: '#000',
-                      shadowOffset: { width: 0, height: -4 },
-                      shadowOpacity: 0.15,
-                      shadowRadius: 16,
-                      elevation: 12,
-                      transform: [
-                        {
-                          translateY: attachmentAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [300, 0],
-                          }),
-                        },
-                      ],
-                      opacity: attachmentAnim,
-                    }}
+                  <Reanimated.View
+                    style={[
+                      {
+                        backgroundColor: '#FFFFFF',
+                        borderTopLeftRadius: 28,
+                        borderTopRightRadius: 28,
+                        paddingHorizontal: 24,
+                        paddingTop: 16,
+                        paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 36) : Math.max(insets.bottom + 20, 28),
+                        shadowColor: '#000',
+                        shadowOffset: { width: 0, height: -4 },
+                        shadowOpacity: 0.15,
+                        shadowRadius: 16,
+                        elevation: 12,
+                      },
+                      attachmentSheetStyle,
+                    ]}
                   >
                     {/* Drag Handle */}
                     <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#E0E0E0', alignSelf: 'center', marginBottom: 20 }} />
@@ -2457,7 +2454,7 @@ const DirectMessageScreen = () => {
                         </Text>
                       </TouchableOpacity>
                     </View>
-                  </Animated.View>
+                  </Reanimated.View>
                 </TouchableWithoutFeedback>
               </TouchableOpacity>
             </Modal>

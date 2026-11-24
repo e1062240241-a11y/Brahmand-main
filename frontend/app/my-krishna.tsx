@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
-  Animated,
   Alert,
   Pressable,
   Keyboard,
@@ -191,56 +190,49 @@ ChunkedStreamingText.displayName = 'ChunkedStreamingText';
 
 // ─── Gemini Animated Typing Indicator ────────────────────────────────────────
 
-function GeminiTypingIndicator() {
-  const { t } = useTranslation();
-  const dot1 = useRef(new Animated.Value(0)).current;
-  const dot2 = useRef(new Animated.Value(0)).current;
-  const dot3 = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(0.4)).current;
-  const animsRef = useRef<Animated.CompositeAnimation[]>([]);
+function TypingDotItem({ delayMs }: { delayMs: number }) {
+  const dotY = useSharedValue(0);
 
   useEffect(() => {
-    const anim1 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(0),
-        Animated.timing(dot1, { toValue: -5, duration: 260, useNativeDriver: true }),
-        Animated.timing(dot1, { toValue: 0, duration: 260, useNativeDriver: true }),
-        Animated.delay(480),
-      ])
+    dotY.value = withDelay(
+      delayMs,
+      withRepeat(
+        withSequence(
+          withTiming(-5, { duration: 260 }),
+          withTiming(0, { duration: 260 }),
+          withDelay(480, withTiming(0, { duration: 0 }))
+        ),
+        -1,
+        false
+      )
     );
-    const anim2 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(130),
-        Animated.timing(dot2, { toValue: -5, duration: 260, useNativeDriver: true }),
-        Animated.timing(dot2, { toValue: 0, duration: 260, useNativeDriver: true }),
-        Animated.delay(480),
-      ])
-    );
-    const anim3 = Animated.loop(
-      Animated.sequence([
-        Animated.delay(260),
-        Animated.timing(dot3, { toValue: -5, duration: 260, useNativeDriver: true }),
-        Animated.timing(dot3, { toValue: 0, duration: 260, useNativeDriver: true }),
-        Animated.delay(480),
-      ])
-    );
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 0.4, duration: 600, useNativeDriver: true }),
-      ])
-    );
+  }, [delayMs, dotY]);
 
-    animsRef.current = [anim1, anim2, anim3, pulse];
-    anim1.start();
-    anim2.start();
-    anim3.start();
-    pulse.start();
+  const dotAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: dotY.value }],
+  }));
 
-    return () => {
-      animsRef.current.forEach((anim) => anim.stop());
-    };
-  }, [dot1, dot2, dot3, pulseAnim]);
+  return <AnimatedReanimated.View style={[styles.geminiDot, dotAnimatedStyle]} />;
+}
+
+function GeminiTypingIndicator() {
+  const { t } = useTranslation();
+  const pulseAnim = useSharedValue(0.4);
+
+  useEffect(() => {
+    pulseAnim.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 600 }),
+        withTiming(0.4, { duration: 600 })
+      ),
+      -1,
+      true
+    );
+  }, [pulseAnim]);
+
+  const pulseAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: pulseAnim.value,
+  }));
 
   return (
     <View style={styles.geminiTypingRow}>
@@ -251,24 +243,16 @@ function GeminiTypingIndicator() {
         />
       </View>
       <View style={styles.geminiTypingBubble}>
-        <Animated.View style={{ opacity: pulseAnim, marginRight: 6 }}>
+        <AnimatedReanimated.View style={[{ marginRight: 6 }, pulseAnimatedStyle]}>
           <Ionicons name="sparkles" size={14} color="#EA580C" />
-        </Animated.View>
-        {/* 🧡 Engagement: Reframed typing indicator text from English/bot-speak ("My Krishn is reflecting...") */}
-        {/* to warm, localized Hindi guidance ("कृष्ण विचार कर रहे हैं...") with English fallback. */}
-        {/* Lever: Reframing + Guru-Disciple Bonding */}
-        {/* Why: Treating Krishna as a contemplative guide rather than an AI process deepens emotional connection. */}
-        {/* UI: Text-only change, zero UI structure modified. */}
+        </AnimatedReanimated.View>
         <Text style={styles.geminiTypingText}>
           {t('language') === 'hi' ? 'कृष्ण विचार कर रहे हैं...' : 'Krishna is reflecting...'}
         </Text>
         <View style={styles.dotsContainer}>
-          {[dot1, dot2, dot3].map((dot, i) => (
-            <Animated.View
-              key={i}
-              style={[styles.geminiDot, { transform: [{ translateY: dot }] }]}
-            />
-          ))}
+          <TypingDotItem delayMs={0} />
+          <TypingDotItem delayMs={130} />
+          <TypingDotItem delayMs={260} />
         </View>
       </View>
     </View>

@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { HomeCardTextureBg } from './HomeCardTextureBg';
 import { styles } from './home.styles';
@@ -467,8 +468,8 @@ export const ActionCardsRow = React.memo(function ActionCardsRow({
 
     return (
         <View style={styles.postBannerSection}>
-            <ScrollView
-                ref={actionCardsScrollRef}
+            <Reanimated.ScrollView
+                ref={actionCardsScrollRef as any}
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 nestedScrollEnabled={true}
@@ -514,7 +515,7 @@ export const ActionCardsRow = React.memo(function ActionCardsRow({
                     onPress={handleAarti2Press}
                     onNotify={handleAarti2Notify}
                 />
-            </ScrollView>
+            </Reanimated.ScrollView>
         </View>
     );
 });

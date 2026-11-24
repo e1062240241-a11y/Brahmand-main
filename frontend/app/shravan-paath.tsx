@@ -11,9 +11,14 @@ import {
   Share,
   Alert,
   Platform,
-  Animated,
-  Easing,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  Easing as ReanimatedEasing,
+} from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -120,36 +125,20 @@ export default function ShravanPaathPage() {
   const [registeredCount, setRegisteredCount] = useState(0);
 
   // Cosmic Space Animated Button States
-  const rotateAnim = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const rotateAnim = useSharedValue(0);
 
   useEffect(() => {
-    // Fast continuous 360deg infinite rotation for space starfield (Linear easing)
-    const rotateLoop = Animated.loop(
-      Animated.timing(rotateAnim, {
-        toValue: 1,
-        duration: 2500,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
+    // Fast continuous 360deg infinite rotation for space starfield on the UI thread
+    rotateAnim.value = withRepeat(
+      withTiming(1, { duration: 2500, easing: ReanimatedEasing.linear }),
+      -1,
+      false
     );
+  }, [rotateAnim]);
 
-    rotateLoop.start();
-
-    return () => {
-      rotateLoop.stop();
-    };
-  }, []);
-
-  const rotateInterpolate = rotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
-
-  const pulseScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.8, 1.15],
-  });
+  const rotateAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotateAnim.value * 360}deg` }],
+  }));
 
   const fetchReminderStats = useCallback(() => {
     api.get('/jaap/reminder-stats?mantra_type=shravan_katha')
@@ -455,15 +444,10 @@ export default function ShravanPaathPage() {
                 end={{ x: 1, y: 0.9 }}
                 style={styles.spaceBtnInner}
               >
-                {/* Background Stars Layer (Only Stars Rotating Animation) */}
-                <Animated.View
+                {/* Background Stars Layer (Only Stars Rotating Animation on UI thread) */}
+                <Reanimated.View
                   pointerEvents="none"
-                  style={[
-                    styles.spaceStarsContainer,
-                    {
-                      transform: [{ rotate: rotateInterpolate }],
-                    },
-                  ]}
+                  style={[styles.spaceStarsContainer, rotateAnimatedStyle]}
                 >
                   {/* Stars Pattern Overlay */}
                   <View style={styles.starDot1} />
@@ -474,7 +458,7 @@ export default function ShravanPaathPage() {
                   <View style={styles.starDot6} />
                   <View style={styles.starDot7} />
                   <View style={styles.starDot8} />
-                </Animated.View>
+                </Reanimated.View>
 
                 {/* Button Content */}
                 <View style={styles.spaceBtnContentRow}>

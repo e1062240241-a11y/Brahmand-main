@@ -1,5 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity, Image, Platform, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image, Platform, useWindowDimensions } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  runOnJS,
+} from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Mask } from 'react-native-svg';
@@ -74,7 +80,7 @@ export default function EntryAnimationScreen() {
   const { token } = useAuthStore();
   const [agreed, setAgreed] = useState(false);
 
-  const containerOpacity = useRef(new Animated.Value(1)).current;
+  const containerOpacity = useSharedValue(1);
 
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -101,7 +107,7 @@ export default function EntryAnimationScreen() {
 
   useFocusEffect(
     React.useCallback(() => {
-      containerOpacity.setValue(1);
+      containerOpacity.value = 1;
     }, [containerOpacity])
   );
 
@@ -110,26 +116,16 @@ export default function EntryAnimationScreen() {
       router.replace('/(tabs)/home');
       return;
     }
-
-    Animated.timing(containerOpacity, {
-      toValue: 1,
-      duration: 500,
-      useNativeDriver: true,
-    }).start();
-  }, [containerOpacity, router, token]);
+  }, [router, token]);
 
   const handleContinue = () => {
     if (!agreed) return;
 
-    Animated.timing(containerOpacity, {
-      toValue: 0,
-      duration: 300,
-      useNativeDriver: true,
-    }).start(() => {
-      router.push('/auth/phone');
-      setTimeout(() => {
-        containerOpacity.setValue(1);
-      }, 400);
+    containerOpacity.value = withTiming(0, { duration: 250 }, (finished) => {
+      'worklet';
+      if (finished) {
+        runOnJS(router.push)('/auth/phone');
+      }
     });
   };
 
@@ -137,8 +133,12 @@ export default function EntryAnimationScreen() {
     router.push('/privacy-policy');
   };
 
+  const containerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: containerOpacity.value,
+  }));
+
   return (
-    <Animated.View style={[styles.container, { opacity: containerOpacity }]}>
+    <Animated.View style={[styles.container, containerAnimatedStyle]}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         {/* Main Content Area */}
         <View style={styles.mainContent}>

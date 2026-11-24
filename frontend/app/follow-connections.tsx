@@ -1,14 +1,18 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing as ReanimatedEasing,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -50,10 +54,10 @@ export default function FollowConnectionsScreen() {
   const [optimisticFollows, setOptimisticFollows] = useState<Record<string, boolean>>({});
   const [pendingUserIds, setPendingUserIds] = useState<string[]>([]);
 
-  const screenOpacity = useRef(new Animated.Value(0)).current;
-  const screenTranslateY = useRef(new Animated.Value(18)).current;
-  const listOpacity = useRef(new Animated.Value(1)).current;
-  const listTranslateY = useRef(new Animated.Value(0)).current;
+  const screenOpacity = useSharedValue(0);
+  const screenTranslateY = useSharedValue(18);
+  const listOpacity = useSharedValue(1);
+  const listTranslateY = useSharedValue(0);
 
   const currentUserId = user?.id;
   const activeSubjectId = targetUserId || currentUserId;
@@ -65,20 +69,14 @@ export default function FollowConnectionsScreen() {
 
   // Entrance animation
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(screenOpacity, {
-        toValue: 1,
-        duration: 260,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(screenTranslateY, {
-        toValue: 0,
-        duration: 260,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
+    screenOpacity.value = withTiming(1, {
+      duration: 260,
+      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
+    screenTranslateY.value = withTiming(0, {
+      duration: 260,
+      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
   }, [screenOpacity, screenTranslateY]);
 
   // 300ms Debounce search query
@@ -162,24 +160,28 @@ export default function FollowConnectionsScreen() {
 
   // Tab switch animation
   useEffect(() => {
-    listOpacity.setValue(0.82);
-    listTranslateY.setValue(10);
+    listOpacity.value = 0.82;
+    listTranslateY.value = 10;
 
-    Animated.parallel([
-      Animated.timing(listOpacity, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.timing(listTranslateY, {
-        toValue: 0,
-        duration: 250,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-    ]).start();
+    listOpacity.value = withTiming(1, {
+      duration: 250,
+      easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+    });
+    listTranslateY.value = withTiming(0, {
+      duration: 250,
+      easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+    });
   }, [activeTab, listOpacity, listTranslateY]);
+
+  const screenAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: screenOpacity.value,
+    transform: [{ translateY: screenTranslateY.value }],
+  }));
+
+  const listAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: listOpacity.value,
+    transform: [{ translateY: listTranslateY.value }],
+  }));
 
   // Zero-Latency Optimistic Follow / Unfollow Toggle
   const handleToggleFollow = async (targetUser: ConnectionUser) => {
@@ -319,15 +321,7 @@ export default function FollowConnectionsScreen() {
         locations={[0, 0.05, 0.25]}
         style={StyleSheet.absoluteFillObject}
       />
-      <Animated.View
-        style={[
-          styles.screenContent,
-          {
-            opacity: screenOpacity,
-            transform: [{ translateY: screenTranslateY }],
-          },
-        ]}
-      >
+      <Animated.View style={[styles.screenContent, screenAnimatedStyle]}>
         <View style={styles.simpleHeader}>
           <TouchableOpacity onPress={handleBackPress} style={styles.backButton} activeOpacity={0.8}>
             <Ionicons name="chevron-back" size={24} color="#1E293B" />
@@ -366,15 +360,7 @@ export default function FollowConnectionsScreen() {
           )}
         </View>
 
-        <Animated.View
-          style={[
-            styles.contentWrap,
-            {
-              opacity: listOpacity,
-              transform: [{ translateY: listTranslateY }],
-            },
-          ]}
-        >
+        <Animated.View style={[styles.contentWrap, listAnimatedStyle]}>
           {loading ? (
             <View style={styles.centerState}>
               <ActivityIndicator size="large" color="#F25C05" />

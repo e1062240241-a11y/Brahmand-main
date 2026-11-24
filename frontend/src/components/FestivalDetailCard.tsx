@@ -5,16 +5,21 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Animated,
-  Easing,
   Dimensions,
-  ScrollView,
   NativeSyntheticEvent,
   NativeScrollEvent,
   Platform,
   Share as RNShare,
   ActivityIndicator,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withDelay,
+  withSpring,
+  Easing,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -250,17 +255,15 @@ const FACT_CARD_WIDTH = SCREEN_WIDTH - SPACING.md * 2 - 36;
 
 const FunFactsCarousel = ({ facts }: { facts: string[] }) => {
   const [activeIndex, setActiveIndex] = useState(0);
-  const fadeIn = useRef(new Animated.Value(0)).current;
+  const fadeIn = useSharedValue(0);
 
   useEffect(() => {
-    Animated.timing(fadeIn, {
-      toValue: 1,
-      duration: 320,
-      delay: 120,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start();
-  }, [fadeIn]);
+    fadeIn.value = withDelay(120, withTiming(1, { duration: 320, easing: Easing.out(Easing.quad) }));
+  }, []);
+
+  const factsSectionStyle = useAnimatedStyle(() => ({
+    opacity: fadeIn.value,
+  }));
 
   const handleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetX = e.nativeEvent.contentOffset.x;
@@ -271,7 +274,7 @@ const FunFactsCarousel = ({ facts }: { facts: string[] }) => {
   if (!facts || facts.length === 0) return null;
 
   return (
-    <Animated.View style={[styles.factsSection, { opacity: fadeIn }]}>
+    <Animated.View style={[styles.factsSection, factsSectionStyle]}>
       <View style={styles.sectionHeaderRow}>
         <View style={styles.factsHeadingRow}>
           <View style={styles.goldBadgeDot} />
@@ -285,13 +288,14 @@ const FunFactsCarousel = ({ facts }: { facts: string[] }) => {
         )}
       </View>
 
-      <ScrollView
+      <Animated.ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         snapToInterval={FACT_CARD_WIDTH + FACT_CARD_GAP}
         decelerationRate="fast"
         onMomentumScrollEnd={handleScrollEnd}
         contentContainerStyle={styles.factsScrollContent}
+        scrollEventThrottle={16}
       >
         {facts.map((fact, i) => (
           <View
@@ -310,7 +314,7 @@ const FunFactsCarousel = ({ facts }: { facts: string[] }) => {
             </Text>
           </View>
         ))}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {facts.length > 1 && (
         <View style={styles.dotsRow}>
@@ -340,48 +344,35 @@ const GuideItem = ({
   isVisited: boolean;
   onPress: () => void;
 }) => {
-  const translateY = useRef(new Animated.Value(16)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(1)).current;
+  const translateY = useSharedValue(16);
+  const opacity = useSharedValue(0);
+  const scale = useSharedValue(1);
 
   const [isTruncated, setIsTruncated] = useState(false);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 280,
-        delay: index * 60,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 260,
-        delay: index * 60,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [index, opacity, translateY]);
+    translateY.value = withDelay(
+      index * 60,
+      withTiming(0, { duration: 280, easing: Easing.out(Easing.cubic) })
+    );
+    opacity.value = withDelay(
+      index * 60,
+      withTiming(1, { duration: 260, easing: Easing.out(Easing.quad) })
+    );
+  }, [index]);
 
   const handlePressIn = () => {
-    Animated.spring(scale, {
-      toValue: 0.97,
-      useNativeDriver: true,
-      speed: 40,
-      bounciness: 0,
-    }).start();
+    scale.value = withTiming(0.97, { duration: 100 });
   };
 
   const handlePressOut = () => {
-    Animated.spring(scale, {
-      toValue: 1,
-      useNativeDriver: true,
-      speed: 30,
-      bounciness: 4,
-    }).start();
+    scale.value = withSpring(1, { damping: 12, stiffness: 200 });
   };
+
+  const itemAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }, { scale: scale.value }],
+    opacity: opacity.value,
+  }));
 
   const handlePress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
@@ -403,7 +394,7 @@ const GuideItem = ({
   };
 
   return (
-    <Animated.View style={{ transform: [{ translateY }, { scale }], opacity }}>
+    <Animated.View style={itemAnimatedStyle}>
       <TouchableOpacity
         style={[
           styles.guideItem,

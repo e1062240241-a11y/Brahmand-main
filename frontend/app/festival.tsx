@@ -3,12 +3,12 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   Dimensions,
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -27,6 +27,7 @@ import { shareFestivalCard } from '../src/utils/shareFestivalCard';
 import { shareFestivalStoryPdf } from '../src/utils/generateFestivalStoryPdf';
 import { COLORS, SPACING, FONTS } from '../src/constants/theme';
 import { CustomLoader } from '../src/components/CustomLoader';
+import { OmSpinner } from '../src/components/CustomRefreshControl';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -258,7 +259,7 @@ const FestivalScreen = () => {
                 accessibilityLabel="Share festival details"
               >
                 {isSharing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <OmSpinner size="small" color="#FFFFFF" refreshing={true} />
                 ) : (
                   <Ionicons name="share-social-outline" size={20} color="#FFFFFF" />
                 )}
@@ -282,10 +283,11 @@ const FestivalScreen = () => {
         </LinearGradient>
 
         {/* Scrollable Stagger Cascading Sections */}
-        <ScrollView
+        <Animated.ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
         >
           {/* Hero Banner Intro */}
           <View style={styles.introCard}>
@@ -306,7 +308,7 @@ const FestivalScreen = () => {
               router.push('/shravan-paath');
             }}
           />
-        </ScrollView>
+        </Animated.ScrollView>
       </SafeAreaView>
     </View>
   );

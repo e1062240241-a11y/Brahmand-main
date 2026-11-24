@@ -1,6 +1,5 @@
 import React, { useRef, useCallback } from 'react';
 import {
-  Animated,
   Platform,
   Pressable,
   StyleSheet,
@@ -8,6 +7,12 @@ import {
   ViewStyle,
   StyleProp,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
 
 interface SubtleJoinButtonProps {
   onPress?: () => void;
@@ -21,32 +26,17 @@ const ANDROID_RIPPLE_CONFIG = {
   foreground: true,
 };
 
-// Varnish fix: Eliminated render-scope Animated.Value allocation and inline objects/handlers.
-// Uses lazy ref initialization to guarantee ref persistence without instantiating Animated.Value on every render pass.
 export const SubtleJoinButton = React.memo(({ onPress, style, children }: SubtleJoinButtonProps) => {
-  const scaleAnimRef = useRef<Animated.Value | null>(null);
-  if (!scaleAnimRef.current) {
-    scaleAnimRef.current = new Animated.Value(1);
-  }
-  const scaleAnim = scaleAnimRef.current;
-
+  const scale = useSharedValue(1);
   const isPressingRef = useRef(false);
 
   const handlePressIn = useCallback(() => {
-    Animated.timing(scaleAnim, {
-      toValue: 0.96, // Smooth subtle press inward
-      duration: 70,
-      useNativeDriver: true,
-    }).start();
-  }, [scaleAnim]);
+    scale.value = withTiming(0.95, { duration: 70, easing: Easing.out(Easing.quad) });
+  }, [scale]);
 
   const handlePressOut = useCallback(() => {
-    Animated.timing(scaleAnim, {
-      toValue: 1, // Smooth linear return without bounce
-      duration: 100,
-      useNativeDriver: true,
-    }).start();
-  }, [scaleAnim]);
+    scale.value = withTiming(1, { duration: 100, easing: Easing.out(Easing.quad) });
+  }, [scale]);
 
   const handlePress = useCallback(() => {
     if (isPressingRef.current) return;
@@ -60,6 +50,10 @@ export const SubtleJoinButton = React.memo(({ onPress, style, children }: Subtle
     }
   }, [onPress]);
 
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
   const getStyle = useCallback(
     ({ pressed }: { pressed: boolean }) => [
       styles.exactJoinBtn,
@@ -69,7 +63,7 @@ export const SubtleJoinButton = React.memo(({ onPress, style, children }: Subtle
   );
 
   return (
-    <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
+    <Animated.View style={[animatedStyle, style]}>
       <Pressable
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}

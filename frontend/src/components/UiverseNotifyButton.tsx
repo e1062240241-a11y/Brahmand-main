@@ -1,7 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import {
   Pressable,
-  Animated,
   StyleSheet,
   View,
   Text,
@@ -9,8 +8,17 @@ import {
   StyleProp,
   ViewStyle,
   TextStyle,
-  Easing,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withSpring,
+  Easing,
+  runOnJS,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
@@ -40,63 +48,44 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [isAnimatingSuccess, setIsAnimatingSuccess] = useState(false);
 
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const pulseAnim = useRef(new Animated.Value(0.75)).current;
-  const starRotateAnim = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useSharedValue(1);
+  const pulseAnim = useSharedValue(0.75);
+  const starRotateAnim = useSharedValue(0);
 
-  // New Animations: Shake, Ripple, Green Color Transition & Tick Scale
-  const bellShakeAnim = useRef(new Animated.Value(0)).current;
-  const rippleScaleAnim = useRef(new Animated.Value(0)).current;
-  const rippleOpacityAnim = useRef(new Animated.Value(0)).current;
-  const greenTransitionAnim = useRef(new Animated.Value(isNotified ? 1 : 0)).current;
-  const checkmarkScaleAnim = useRef(new Animated.Value(isNotified ? 1 : 0)).current;
+  // Animations: Shake, Ripple, Green Color Transition & Tick Scale
+  const bellShakeAnim = useSharedValue(0);
+  const checkmarkScaleAnim = useSharedValue(isNotified ? 1 : 0);
 
   useEffect(() => {
     if (isNotified && !isAnimatingSuccess) {
-      greenTransitionAnim.setValue(1);
-      checkmarkScaleAnim.setValue(1);
+      checkmarkScaleAnim.value = withSpring(1, { damping: 12, stiffness: 100 });
     } else if (!isNotified && !isAnimatingSuccess) {
-      greenTransitionAnim.setValue(0);
-      checkmarkScaleAnim.setValue(0);
+      checkmarkScaleAnim.value = withTiming(0, { duration: 150 });
     }
-  }, [isNotified]);
+  }, [isNotified, isAnimatingSuccess]);
 
   useEffect(() => {
-    // Pulse animation for inner glowing circles
-    const pulseLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0.75,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
+    // Pulse animation for inner glowing circles (UI thread)
+    pulseAnim.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.75, { duration: 2000, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
     );
-    pulseLoop.start();
 
-    // Slow rotation animation for cosmic starfield
-    const rotateLoop = Animated.loop(
-      Animated.timing(starRotateAnim, {
-        toValue: 1,
-        duration: 30000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
+    // Slow rotation animation for cosmic starfield (UI thread)
+    starRotateAnim.value = withRepeat(
+      withTiming(360, { duration: 30000, easing: Easing.linear }),
+      -1,
+      false
     );
-    rotateLoop.start();
-
-    return () => {
-      pulseLoop.stop();
-      rotateLoop.stop();
-    };
   }, []);
+
+  const finishSuccessAnimation = () => {
+    setIsAnimatingSuccess(false);
+  };
 
   const triggerAnimationSequence = () => {
     // 1. Medium Haptic Feedback
@@ -105,65 +94,29 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
     } catch (_e) {}
 
     setIsAnimatingSuccess(true);
-    rippleScaleAnim.setValue(0.2);
-    rippleOpacityAnim.setValue(0.8);
 
-    // 2. Button Compress (scale 0.95 for 180ms) + Bell shake + Ripple expansion
-    Animated.parallel([
-      Animated.sequence([
-        Animated.timing(scaleAnim, {
-          toValue: 0.95,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          friction: 4,
-          tension: 50,
-          useNativeDriver: true,
-        }),
-      ]),
-      // Bell shake sequence (halka shake -15deg -> 15deg -> -10deg -> 10deg -> 0)
-      Animated.sequence([
-        Animated.timing(bellShakeAnim, { toValue: -1, duration: 40, useNativeDriver: true }),
-        Animated.timing(bellShakeAnim, { toValue: 1, duration: 50, useNativeDriver: true }),
-        Animated.timing(bellShakeAnim, { toValue: -0.6, duration: 40, useNativeDriver: true }),
-        Animated.timing(bellShakeAnim, { toValue: 0.6, duration: 40, useNativeDriver: true }),
-        Animated.timing(bellShakeAnim, { toValue: 0, duration: 30, useNativeDriver: true }),
-      ]),
-      // Orange Ripple expansion
-      Animated.parallel([
-        Animated.timing(rippleScaleAnim, {
-          toValue: 3.5,
-          duration: 350,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(rippleOpacityAnim, {
-          toValue: 0,
-          duration: 350,
-          useNativeDriver: true,
-        }),
-      ]),
-    ]).start(() => {
-      // 3. Green color fill & Tick checkmark scale up
-      Animated.parallel([
-        Animated.timing(greenTransitionAnim, {
-          toValue: 1,
-          duration: 250,
-          easing: Easing.ease,
-          useNativeDriver: false,
-        }),
-        Animated.spring(checkmarkScaleAnim, {
-          toValue: 1,
-          friction: 4,
-          tension: 60,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        setIsAnimatingSuccess(false);
-      });
-    });
+    // 2. Button Compress + Bell shake on UI thread
+    scaleAnim.value = withSequence(
+      withTiming(0.95, { duration: 180 }),
+      withSpring(1, { damping: 10, stiffness: 100 })
+    );
+
+    bellShakeAnim.value = withSequence(
+      withTiming(-15, { duration: 40 }),
+      withTiming(15, { duration: 50 }),
+      withTiming(-9, { duration: 40 }),
+      withTiming(9, { duration: 40 }),
+      withTiming(0, { duration: 30 })
+    );
+
+    checkmarkScaleAnim.value = withSequence(
+      withTiming(0, { duration: 180 }),
+      withSpring(1, { damping: 10, stiffness: 120 }, (finished) => {
+        if (finished) {
+          runOnJS(finishSuccessAnimation)();
+        }
+      })
+    );
   };
 
   const lastPressTimeRef = useRef<number>(0);
@@ -181,61 +134,60 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
     if (!isNotified) {
       triggerAnimationSequence();
     } else {
-      // If toggling off, transition back
-      Animated.timing(greenTransitionAnim, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: false,
-      }).start();
-      checkmarkScaleAnim.setValue(0);
+      checkmarkScaleAnim.value = withTiming(0, { duration: 200 });
     }
     onPress?.();
   };
 
   const handlePressIn = () => {
     if (!isAnimatingSuccess) {
-      Animated.spring(scaleAnim, {
-        toValue: 0.95,
-        useNativeDriver: true,
-      }).start();
+      scaleAnim.value = withSpring(0.95, { damping: 12, stiffness: 150 });
     }
   };
 
   const handlePressOut = () => {
     if (!isAnimatingSuccess) {
-      Animated.spring(scaleAnim, {
-        toValue: isHovered ? 1.05 : 1,
-        friction: 4,
-        useNativeDriver: true,
-      }).start();
+      scaleAnim.value = withSpring(isHovered ? 1.05 : 1, { damping: 12, stiffness: 150 });
     }
   };
 
   const handleHoverIn = () => {
     setIsHovered(true);
-    Animated.spring(scaleAnim, {
-      toValue: 1.05,
-      useNativeDriver: true,
-    }).start();
+    scaleAnim.value = withSpring(1.05, { damping: 12, stiffness: 150 });
   };
 
   const handleHoverOut = () => {
     setIsHovered(false);
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
+    scaleAnim.value = withSpring(1, { damping: 12, stiffness: 150 });
   };
 
-  const spin = starRotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const buttonAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scaleAnim.value }],
+  }));
 
-  const bellRotate = bellShakeAnim.interpolate({
-    inputRange: [-1, 1],
-    outputRange: ['-15deg', '15deg'],
-  });
+  const pulseAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulseAnim.value }],
+    opacity: 0.7,
+  }));
+
+  const pulseAmberAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulseAnim.value }],
+    opacity: 0.75,
+  }));
+
+  const starRotateAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${starRotateAnim.value}deg` }],
+  }));
+
+  const bellAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${bellShakeAnim.value}deg` }],
+    marginRight: 5,
+  }));
+
+  const checkmarkAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkmarkScaleAnim.value }],
+    marginRight: 5,
+  }));
 
   const activeNotified = isNotified || isAnimatingSuccess;
   const displayLabel = activeNotified ? notifiedLabel : label;
@@ -253,7 +205,7 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
     : ['#FFE082', '#FF9800', '#FF5722', '#D84315'];
 
   return (
-    <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
+    <Reanimated.View style={[buttonAnimatedStyle, style]}>
       <Pressable
         onPress={handlePress}
         onPressIn={handlePressIn}
@@ -275,7 +227,7 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
           style={[styles.gradientBorder, { borderRadius: 50 }]}
         >
           {/* Inner Container */}
-          <Animated.View
+          <View
             style={[
               styles.innerContainer,
               {
@@ -293,32 +245,26 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
               <>
                 {/* Background Glow Circles Layer */}
                 <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-                  <Animated.View
+                  <Reanimated.View
                     style={[
                       styles.glowCircleOrange,
-                      {
-                        transform: [{ scale: pulseAnim }],
-                        opacity: 0.7,
-                      },
+                      pulseAnimatedStyle,
                     ]}
                   />
-                  <Animated.View
+                  <Reanimated.View
                     style={[
                       styles.glowCircleAmber,
-                      {
-                        transform: [{ scale: pulseAnim }],
-                        opacity: 0.75,
-                      },
+                      pulseAmberAnimatedStyle,
                     ]}
                   />
                 </View>
 
                 {/* Rotating Starfield Background Overlay Layer */}
-                <Animated.View
+                <Reanimated.View
                   pointerEvents="none"
                   style={[
                     styles.starsOverlayContainer,
-                    { transform: [{ rotate: spin }] },
+                    starRotateAnimatedStyle,
                   ]}
                 >
                   {/* Scattered Star Particles */}
@@ -327,7 +273,7 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
                   <View style={[styles.starDot, { top: 8, right: 15, opacity: 0.9 }]} />
                   <View style={[styles.starDot, { bottom: 6, left: 25, opacity: 0.7 }]} />
                   <View style={[styles.starDot, { bottom: 12, right: 35, opacity: 0.85, width: 2, height: 2 }]} />
-                </Animated.View>
+                </Reanimated.View>
               </>
             )}
 
@@ -335,7 +281,7 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
             <View style={styles.contentRow}>
               {showIcon && (
                 activeNotified ? (
-                  <Animated.View style={{ transform: [{ scale: checkmarkScaleAnim }], marginRight: 5 }}>
+                  <Reanimated.View style={checkmarkAnimatedStyle}>
                     <Svg width={iconSize + 6} height={iconSize + 6} viewBox="0 0 24 24" fill="none">
                       <Path
                         d="M4.5 12.5L9.5 17.5L19.5 6.5"
@@ -345,15 +291,15 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
                         strokeLinejoin="round"
                       />
                     </Svg>
-                  </Animated.View>
+                  </Reanimated.View>
                 ) : (
-                  <Animated.View style={{ transform: [{ rotate: bellRotate }], marginRight: 5 }}>
+                  <Reanimated.View style={bellAnimatedStyle}>
                     <Ionicons
                       name="notifications-outline"
                       size={iconSize}
                       color="#ffffff"
                     />
-                  </Animated.View>
+                  </Reanimated.View>
                 )
               )}
               <Text
@@ -369,10 +315,10 @@ export const UiverseNotifyButton: React.FC<UiverseNotifyButtonProps> = ({
                 {displayLabel}
               </Text>
             </View>
-          </Animated.View>
+          </View>
         </LinearGradient>
       </Pressable>
-    </Animated.View>
+    </Reanimated.View>
   );
 };
 

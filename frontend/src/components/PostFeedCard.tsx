@@ -1,5 +1,14 @@
 // accessibility: placeholder
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  withSequence,
+  interpolate,
+  runOnJS,
+} from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import {
   Pressable,
@@ -13,7 +22,6 @@ import {
   Platform,
   ScrollView,
   useWindowDimensions,
-  Animated,
   TextInput,
   AppState,
 } from 'react-native';
@@ -82,6 +90,62 @@ const parseCaption = (caption: string): { text: string; isHashtag: boolean; isMe
   }));
 };
 
+const ReanimatedFeedHeart = React.memo(({
+  heart,
+  onComplete,
+}: {
+  heart: { id: string; x: number; y: number; rotation: number };
+  onComplete: (id: string) => void;
+}) => {
+  const scale = useSharedValue(0);
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(0);
+
+  useEffect(() => {
+    scale.value = withSequence(
+      withSpring(1.2, { damping: 10, stiffness: 260 }),
+      withTiming(1.35, { duration: 180 })
+    );
+    opacity.value = withSequence(
+      withTiming(1, { duration: 50 }),
+      withTiming(0, { duration: 200 }, (finished) => {
+        if (finished) {
+          runOnJS(onComplete)(heart.id);
+        }
+      })
+    );
+    translateY.value = withTiming(-95, { duration: 300 });
+  }, [heart.id, onComplete]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: translateY.value },
+      { scale: scale.value },
+      { rotate: `${heart.rotation}deg` },
+    ],
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        styles.instaHeartContainer,
+        {
+          left: heart.x - 45,
+          top: heart.y - 45,
+        },
+        animatedStyle,
+      ]}
+      pointerEvents="none"
+    >
+      <View style={styles.instaHeartInner}>
+        <Ionicons name="heart" size={92} color="#FFFFFF" style={styles.instaHeartBorder} />
+        <Ionicons name="heart" size={82} color="#FF2D55" style={styles.instaHeartMain} />
+      </View>
+    </Reanimated.View>
+  );
+});
+
 const PostFeedCardComponent = ({
   post,
   distanceFromActive = 0,
@@ -121,29 +185,21 @@ const PostFeedCardComponent = ({
   const { isGloballyMuted: isMuted, toggleMute: toggleMute } = useGlobalMute();
   const [menuVisible, setMenuVisible] = useState(false);
 
-  // Lazy useRef initialization ensures Animated.Value persists safely in React 19 without re-allocating during render passes
-  const menuAnimRef = useRef<Animated.Value | null>(null);
-  if (!menuAnimRef.current) menuAnimRef.current = new Animated.Value(0);
-  const menuAnim = menuAnimRef.current;
+  const menuAnim = useSharedValue(0);
 
   const openMenu = useCallback(() => {
     setMenuVisible(true);
-    Animated.spring(menuAnim, {
-      toValue: 1,
-      tension: 240,
-      friction: 16,
-      useNativeDriver: true,
-    }).start();
+    menuAnim.value = withSpring(1, { damping: 16, stiffness: 240 });
   }, [menuAnim]);
 
   const closeMenu = useCallback((callback?: () => void) => {
-    Animated.timing(menuAnim, {
-      toValue: 0,
-      duration: 120,
-      useNativeDriver: true,
-    }).start(() => {
-      setMenuVisible(false);
-      callback?.();
+    menuAnim.value = withTiming(0, { duration: 120 }, (finished) => {
+      if (finished) {
+        runOnJS(setMenuVisible)(false);
+        if (callback) {
+          runOnJS(callback)();
+        }
+      }
     });
   }, [menuAnim]);
 
@@ -154,6 +210,18 @@ const PostFeedCardComponent = ({
       openMenu();
     }
   }, [menuVisible, openMenu, closeMenu]);
+
+  const menuAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: menuAnim.value,
+    transform: [
+      {
+        scale: interpolate(menuAnim.value, [0, 1], [0.88, 1]),
+      },
+      {
+        translateY: interpolate(menuAnim.value, [0, 1], [-6, 0]),
+      },
+    ],
+  }));
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -429,6 +497,21 @@ const PostFeedCardComponent = ({
 
   const likedByMe = !!post?.liked_by_me;
 
+  // UI-thread spring scale for the heart like button
+  const likeScale = useSharedValue(1);
+  const likeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: likeScale.value }],
+  }));
+
+  const handleLikePress = () => {
+    likeScale.value = withSequence(
+      withTiming(0.8, { duration: 80 }),
+      withSpring(1.35, { damping: 4, stiffness: 350 }),
+      withSpring(1, { damping: 10, stiffness: 200 })
+    );
+    onLike?.(post);
+  };
+
   const touchStartX = useRef<number>(0);
   const touchStartY = useRef<number>(0);
   const swipeDetected = useRef<boolean>(false);
@@ -441,67 +524,33 @@ const PostFeedCardComponent = ({
     id: string;
     x: number;
     y: number;
-    rotation: string;
-    scale: Animated.Value;
-    opacity: Animated.Value;
-    translateY: Animated.Value;
+    rotation: number;
   }
 
   const [instagramHearts, setInstagramHearts] = useState<InstagramHeartItem[]>([]);
 
-  // ponytail: rapid instagram double-tap pink heart pop & float up animation
+  const removeInstagramHeart = useCallback((id: string) => {
+    setInstagramHearts(prev => prev.filter(h => h.id !== id));
+  }, []);
+
+  // ponytail: rapid instagram double-tap pink heart pop & float up animation on UI thread via Reanimated
   const triggerInstagramHeart = (tapX?: number, tapY?: number) => {
     const id = `${Date.now()}-${Math.random()}`;
     const x = tapX && tapX > 0 ? tapX : SCREEN_WIDTH / 2;
     const y = tapY && tapY > 0 ? tapY : feedHeight / 2;
-    const rotation = `${(Math.random() - 0.5) * 30}deg`;
+    const rotation = (Math.random() - 0.5) * 30;
 
-    const scale = new Animated.Value(0);
-    const opacity = new Animated.Value(0);
-    const translateY = new Animated.Value(0);
-
-    const newHeart: InstagramHeartItem = { id, x, y, rotation, scale, opacity, translateY };
+    const newHeart: InstagramHeartItem = { id, x, y, rotation };
     setInstagramHearts(prev => [...prev, newHeart]);
-
-    Animated.parallel([
-      Animated.sequence([
-        Animated.spring(scale, {
-          toValue: 1.2,
-          friction: 3,
-          tension: 260,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scale, {
-          toValue: 1.35,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 50,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 200,
-          delay: 50,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.timing(translateY, {
-        toValue: -95,
-        duration: 300,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setInstagramHearts(prev => prev.filter(h => h.id !== id));
-    });
   };
 
   const handleDoubleTapLike = (tapX?: number, tapY?: number) => {
     triggerInstagramHeart(tapX, tapY);
+    likeScale.value = withSequence(
+      withTiming(0.8, { duration: 80 }),
+      withSpring(1.35, { damping: 4, stiffness: 350 }),
+      withSpring(1, { damping: 10, stiffness: 200 })
+    );
     if (!likedByMe) {
       onLike?.(post);
     }
@@ -674,28 +723,7 @@ const PostFeedCardComponent = ({
                 </View>
               </Pressable>
               {menuVisible && (
-                <Animated.View
-                  style={[
-                    styles.dropdownMenu,
-                    {
-                      opacity: menuAnim,
-                      transform: [
-                        {
-                          scale: menuAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.88, 1],
-                          }),
-                        },
-                        {
-                          translateY: menuAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [-6, 0],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                >
+                <Reanimated.View style={[styles.dropdownMenu, menuAnimatedStyle]}>
                   {postMenuType === 'delete' && onEdit && (
                     <Pressable
                       style={({ pressed }) => [
@@ -743,7 +771,7 @@ const PostFeedCardComponent = ({
                     <Ionicons name="close-circle-outline" size={15} color="#75716B" />
                     <Text style={styles.dropdownCancelText}>{t('cancel')}</Text>
                   </Pressable>
-                </Animated.View>
+                </Reanimated.View>
               )}
             </View>
           )}
@@ -932,30 +960,13 @@ const PostFeedCardComponent = ({
           </View>
         )}
 
-        {/* Instagram Double Tap Pink Hearts */}
+        {/* Instagram Double Tap Pink Hearts on UI Thread via Reanimated */}
         {instagramHearts.map(heart => (
-          <Animated.View
+          <ReanimatedFeedHeart
             key={heart.id}
-            style={[
-              styles.instaHeartContainer,
-              {
-                left: heart.x - 45,
-                top: heart.y - 45,
-                transform: [
-                  { translateY: heart.translateY },
-                  { scale: heart.scale },
-                  { rotate: heart.rotation },
-                ],
-                opacity: heart.opacity,
-              },
-            ]}
-            pointerEvents="none"
-          >
-            <View style={styles.instaHeartInner}>
-              <Ionicons name="heart" size={92} color="#FFFFFF" style={styles.instaHeartBorder} />
-              <Ionicons name="heart" size={82} color="#FF2D55" style={styles.instaHeartMain} />
-            </View>
-          </Animated.View>
+            heart={heart}
+            onComplete={removeInstagramHeart}
+          />
         ))}
       </View>
 
@@ -964,11 +975,14 @@ const PostFeedCardComponent = ({
         <View style={styles.actionRow}>
           <TouchableOpacity
             style={styles.actionBtn}
-            onPress={() => onLike?.(post)}
+            onPress={handleLikePress}
+            activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel={likedByMe ? t('unlike') : t('like')}
           >
-            <Ionicons name={likedByMe ? 'heart' : 'heart-outline'} size={26} color={likedByMe ? COLORS.primary : (theme === 'light' ? '#000' : '#FFFFFF')} />
+            <Reanimated.View style={likeAnimatedStyle}>
+              <Ionicons name={likedByMe ? 'heart' : 'heart-outline'} size={26} color={likedByMe ? COLORS.primary : (theme === 'light' ? '#000' : '#FFFFFF')} />
+            </Reanimated.View>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.actionBtn}

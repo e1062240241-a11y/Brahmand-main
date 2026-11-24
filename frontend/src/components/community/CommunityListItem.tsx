@@ -4,9 +4,9 @@ import {
   Text,
   TouchableOpacity,
   FlatList,
-  ScrollView,
   StyleSheet,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { FONTS } from '../../constants/theme';
 import { FeedPostItem, EventItem, SevaItem, RequestItem, CommunityMediaItem } from './FeedItems';
@@ -103,7 +103,12 @@ export const CommunityListItem: React.FC<CommunityListItemProps> = React.memo(({
 
           {showFilterDropdown && (
             <View style={styles.inlineDropdownMenu}>
-              <ScrollView style={localStyles.dropdownScrollView} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+              <Animated.ScrollView
+                style={localStyles.dropdownScrollView}
+                nestedScrollEnabled={true}
+                keyboardShouldPersistTaps="handled"
+                scrollEventThrottle={16}
+              >
                 {[
                   { label: 'All Festivals', value: null },
                   ...allFestivals.map((f) => ({ label: f.name, value: f.name })),
@@ -134,7 +139,7 @@ export const CommunityListItem: React.FC<CommunityListItemProps> = React.memo(({
                       </TouchableOpacity>
                     );
                   })}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           )}
         </View>

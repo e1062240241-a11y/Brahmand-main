@@ -26,7 +26,7 @@ import {
 } from '../../src/data/templeHelpers';
 // accessibility: placeholder
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList, Linking, Platform, Modal, Animated, Dimensions, Share } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList, Linking, Platform, Modal, Dimensions, Share } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -263,7 +263,6 @@ export default function TempleDetailScreen() {
     );
   }, [resolvedYoutubeUrl]);
 
-  const pulseAnim = React.useRef(new Animated.Value(1)).current;
 
   const loadLocalTempleData = async () => {
     try {
@@ -431,28 +430,6 @@ export default function TempleDetailScreen() {
     fetchTempleData();
   }, [id, fetchTempleData]);
 
-  useEffect(() => {
-    if (isCurrentlyLive && !isYoutubeModalVisible) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 0.3,
-            duration: 1500,
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 1500,
-            useNativeDriver: true,
-          }),
-        ])
-      ).start();
-    } else {
-      pulseAnim.stopAnimation();
-      pulseAnim.setValue(1);
-    }
-    return () => { pulseAnim.stopAnimation(); };
-  }, [isCurrentlyLive, isYoutubeModalVisible, pulseAnim]);
 
   const handleGoBack = () => {
     try {

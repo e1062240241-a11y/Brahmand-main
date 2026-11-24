@@ -12,9 +12,15 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Keyboard,
-  Animated,
   Dimensions
 } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  Easing,
+} from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -48,27 +54,22 @@ if (Platform.OS !== "web") {
 
 // Custom Loading Icon component
 const CustomLoader = ({ color }: { color: string }) => {
-  const spinValue = React.useRef(new Animated.Value(0)).current;
+  const spinValue = useSharedValue(0);
 
-  React.useEffect(() => {
-    const anim = Animated.loop(
-      Animated.timing(spinValue, {
-        toValue: 1,
-        duration: 1000,
-        useNativeDriver: true,
-      }),
+  useEffect(() => {
+    spinValue.value = withRepeat(
+      withTiming(1, { duration: 1000, easing: Easing.linear }),
+      -1,
+      false
     );
-    anim.start();
-    return () => anim.stop();
-  }, []);
+  }, [spinValue]);
 
-  const spin = spinValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "360deg"],
-  });
+  const spinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spinValue.value * 360}deg` }],
+  }));
 
   return (
-    <Animated.View style={{ transform: [{ rotate: spin }] }}>
+    <Animated.View style={spinStyle}>
       <Ionicons name="scan-outline" size={20} color={color} />
     </Animated.View>
   );

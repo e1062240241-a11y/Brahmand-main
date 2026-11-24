@@ -1,14 +1,22 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Image,
-  Animated,
-  Easing,
   Platform,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withDelay,
+  FadeInDown,
+  FadeOutDown,
+} from 'react-native-reanimated';
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +25,54 @@ import { useKathaPlayerStore } from '../../store/kathaPlayerStore';
 
 const shamikPathakCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/shamik_pathak_ji.webp' };
 const MINI_BARS_COUNT = 5;
+
+const MiniEqualizerBar: React.FC<{ index: number; isPlaying: boolean }> = ({ index, isPlaying }) => {
+  const barHeight = useSharedValue(4);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      barHeight.value = withTiming(4, { duration: 250 });
+      return;
+    }
+
+    const minH = 4;
+    const maxH = 18;
+    const durations = [220, 180, 260, 200, 240];
+    const delays = [0, 80, 40, 120, 60];
+
+    barHeight.value = withDelay(
+      delays[index % delays.length],
+      withRepeat(
+        withSequence(
+          withTiming(maxH - (index % 3) * 2, { duration: durations[index % durations.length] }),
+          withTiming(minH + (index % 2) * 3, { duration: durations[index % durations.length] })
+        ),
+        -1,
+        true
+      )
+    );
+  }, [isPlaying, index, barHeight]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    height: barHeight.value,
+  }));
+
+  return (
+    <Reanimated.View
+      style={[
+        styles.miniBar,
+        {
+          backgroundColor: isPlaying
+            ? index % 2 === 0
+              ? '#FFA000'
+              : '#FFD54F'
+            : 'rgba(255, 179, 0, 0.4)',
+        },
+        barStyle,
+      ]}
+    />
+  );
+};
 
 export const GlobalKathaFloatingPlayer: React.FC = () => {
   const router = useRouter();
@@ -43,80 +99,27 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
     pathname.includes('/jaap') ||
     pathname.includes('/profile');
 
-  // Mini live equalizer animation bars
-  const miniBars = useRef(
-    Array.from({ length: MINI_BARS_COUNT }, () => new Animated.Value(4))
-  ).current;
-
-  useEffect(() => {
-    if (!isPlaying) {
-      miniBars.forEach((bar) => {
-        Animated.timing(bar, {
-          toValue: 4,
-          duration: 300,
-          useNativeDriver: false,
-        }).start();
-      });
-      return;
-    }
-
-    let isSubscribed = true;
-    const animateMiniBars = () => {
-      if (!isSubscribed) return;
-
-      const animations = miniBars.map((bar) => {
-        const targetHeight = 4 + Math.random() * 16;
-        const duration = 160 + Math.random() * 140;
-        return Animated.timing(bar, {
-          toValue: targetHeight,
-          duration,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: false,
-        });
-      });
-
-      Animated.parallel(animations).start(() => {
-        if (isSubscribed) {
-          animateMiniBars();
-        }
-      });
-    };
-
-    animateMiniBars();
-    return () => {
-      isSubscribed = false;
-    };
-  }, [isPlaying, miniBars]);
-
   // Pulsing glow around avatar
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const pulseScale = useSharedValue(1);
   useEffect(() => {
-    let anim: Animated.CompositeAnimation;
     if (isPlaying) {
-      anim = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.15,
-            duration: 1200,
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 1200,
-            useNativeDriver: true,
-          }),
-        ])
+      pulseScale.value = withRepeat(
+        withSequence(
+          withTiming(1.15, { duration: 1200 }),
+          withTiming(1, { duration: 1200 })
+        ),
+        -1,
+        true
       );
-      anim.start();
     } else {
-      Animated.timing(pulseAnim, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
+      pulseScale.value = withTiming(1, { duration: 300 });
     }
-    return () => anim?.stop();
-  }, [isPlaying, pulseAnim]);
+  }, [isPlaying, pulseScale]);
+
+  const glowStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulseScale.value }],
+    opacity: isPlaying ? 0.7 : 0.2,
+  }));
 
   if (!activeEpisode || isInsideKathaScreen) {
     return null;
@@ -131,7 +134,9 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
   };
 
   return (
-    <View
+    <Reanimated.View
+      entering={FadeInDown.duration(300).springify()}
+      exiting={FadeOutDown.duration(200)}
       style={[
         styles.floatingContainer,
         {
@@ -153,13 +158,10 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
         >
           {/* Glowing Avatar */}
           <View style={styles.avatarSection}>
-            <Animated.View
+            <Reanimated.View
               style={[
                 styles.avatarGlowRing,
-                {
-                  transform: [{ scale: pulseAnim }],
-                  opacity: isPlaying ? 0.7 : 0.2,
-                },
+                glowStyle,
               ]}
             />
             <Image
@@ -175,21 +177,8 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
 
           {/* Mini Visualizer Equalizer */}
           <View style={styles.equalizerContainer}>
-            {miniBars.map((barAnim, idx) => (
-              <Animated.View
-                key={idx}
-                style={[
-                  styles.miniBar,
-                  {
-                    height: barAnim,
-                    backgroundColor: isPlaying
-                      ? idx % 2 === 0
-                        ? '#FFA000'
-                        : '#FFD54F'
-                      : 'rgba(255, 179, 0, 0.4)',
-                  },
-                ]}
-              />
+            {Array.from({ length: MINI_BARS_COUNT }).map((_, idx) => (
+              <MiniEqualizerBar key={idx} index={idx} isPlaying={isPlaying} />
             ))}
           </View>
 
@@ -235,7 +224,7 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
           </TouchableOpacity>
         </LinearGradient>
       </TouchableOpacity>
-    </View>
+    </Reanimated.View>
   );
 };
 

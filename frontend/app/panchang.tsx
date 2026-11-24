@@ -10,6 +10,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import Reanimated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { getPanchang } from '../src/services/api';
 import { useAuthStore } from '../src/store/authStore';
@@ -444,7 +445,7 @@ export default function PanchangScreen() {
         ) : error ? (
           <Text style={styles.emptyText}>{error}</Text>
         ) : (
-          <>
+          <Reanimated.View key={activeTab} entering={FadeIn.duration(250)}>
             {activeTab === 'panchang' && (
               <PanchangTabContent
                 payload={payload}
@@ -475,7 +476,7 @@ export default function PanchangScreen() {
                 onNavigateTransitCalendar={() => {}}
               />
             )}
-          </>
+          </Reanimated.View>
         )}
       </KeyboardAwareScrollView>
       </SafeAreaView>

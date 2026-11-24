@@ -6,15 +6,21 @@ import {
   StyleSheet,
   TouchableOpacity,
   Dimensions,
-  Animated,
   SafeAreaView,
   StatusBar,
   ImageBackground,
   Platform,
-  Easing,
   ScrollView,
   Image,
  AppState, AppStateStatus, useColorScheme } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  interpolate,
+  Easing,
+  runOnJS,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import Svg, { Defs, RadialGradient, Rect, Stop, Path } from 'react-native-svg';
@@ -27,6 +33,41 @@ import { useTranslation } from '../../utils/i18n';
 import { socketService } from '../../services/socket';
 import api, { getAgoraToken } from '../../services/api';
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// UI-Thread Reanimated Floating Reaction
+const ReanimatedFloatingEmoji = React.memo(({ emoji, onComplete }: { emoji: string; onComplete: () => void }) => {
+  const anim = useSharedValue(0);
+
+  useEffect(() => {
+    anim.value = withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }, (finished) => {
+      if (finished) {
+        runOnJS(onComplete)();
+      }
+    });
+  }, [anim, onComplete]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(anim.value, [0, 0.1, 0.8, 1], [0, 1, 1, 0]);
+    const translateY = interpolate(anim.value, [0, 1], [0, -300]);
+    const translateX = interpolate(anim.value, [0, 0.25, 0.5, 0.75, 1], [0, 15, -15, 10, 0]);
+    const scale = interpolate(anim.value, [0, 0.2], [0.6, 1.2], 'clamp');
+
+    return {
+      opacity,
+      transform: [
+        { translateY },
+        { translateX },
+        { scale },
+      ],
+    };
+  });
+
+  return (
+    <Reanimated.Text style={[styles.floatingEmoji, animatedStyle]}>
+      {emoji}
+    </Reanimated.Text>
+  );
+});
 
 const LiveCountdown = React.memo(({ targetDate }: { targetDate: Date | null }) => {
   const [diff, setDiff] = useState(0);
@@ -401,18 +442,18 @@ export default function LiveJaapRoomView() {
   const [isMuted, setIsMuted] = useState(false);
   const [isMicEnabled, setIsMicEnabled] = useState(false);
   const [activeTab, setActiveTab] = useState<'chant' | 'path'>('chant');
-  const [reactions, setReactions] = useState<{ id: number; emoji: string; anim: Animated.Value }[]>([]);
+  const [reactions, setReactions] = useState<{ id: number; emoji: string }[]>([]);
   const [showCompletion, setShowCompletion] = useState(false);
   const [activeDevotees, setActiveDevotees] = useState<number>(() => {
     return 1200 + Math.floor(Math.random() * 301);
   });
   const joinTimeRef = useRef(Date.now());
   const lastSavedSecRef = useRef<number>(-1);
-  const activeIndexAnim = useRef(new Animated.Value(0)).current;
+  const activeIndexAnim = useSharedValue(0);
   
   // Scroller Animators
-  const soloMoveAnim = useRef(new Animated.Value(100)).current;
-  const soloFadeAnim = useRef(new Animated.Value(0)).current;
+  const soloMoveAnim = useSharedValue(100);
+  const soloFadeAnim = useSharedValue(0);
 
   // Get active line and highlighted index
   const getActiveKaraokeState = () => {
@@ -548,14 +589,12 @@ export default function LiveJaapRoomView() {
   useEffect(() => {
     if (mantraType !== 'hanuman') return;
     
-    // Entry animation (slides up from 35)
-    soloMoveAnim.setValue(35);
-    soloFadeAnim.setValue(0);
-    Animated.parallel([
-      Animated.timing(soloMoveAnim, { toValue: 0, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(soloFadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-    ]).start();
-  }, [activeLineKey, mantraType]);
+    // Entry animation (slides up from 35) on UI thread
+    soloMoveAnim.value = 35;
+    soloFadeAnim.value = 0;
+    soloMoveAnim.value = withTiming(0, { duration: 250, easing: Easing.out(Easing.quad) });
+    soloFadeAnim.value = withTiming(1, { duration: 200 });
+  }, [activeLineKey, mantraType, soloMoveAnim, soloFadeAnim]);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -887,32 +926,28 @@ export default function LiveJaapRoomView() {
     const isNewLine = currentIndex % WORDS_PER_LINE === 0;
 
     if (isNewLine) {
-      soloMoveAnim.setValue(35);
-      soloFadeAnim.setValue(0);
-      Animated.parallel([
-        Animated.timing(soloMoveAnim, { toValue: 0, duration: 400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(soloFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      ]).start();
+      soloMoveAnim.value = 35;
+      soloFadeAnim.value = 0;
+      soloMoveAnim.value = withTiming(0, { duration: 400, easing: Easing.out(Easing.quad) });
+      soloFadeAnim.value = withTiming(1, { duration: 300 });
     }
 
-    Animated.timing(activeIndexAnim, {
-      toValue: currentIndex,
+    activeIndexAnim.value = withTiming(currentIndex, {
       duration: 500,
       easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
-    }).start();
+    });
 
     return () => {
       if ((currentIndex + 1) % WORDS_PER_LINE === 0) {
-         Animated.parallel([
-           Animated.timing(soloMoveAnim, { toValue: -35, duration: 300, easing: Easing.in(Easing.ease), useNativeDriver: true }),
-           Animated.timing(soloFadeAnim, { toValue: 0, duration: 250, useNativeDriver: true }),
-         ]).start(() => {
-           soloMoveAnim.setValue(35);
-         });
+        soloMoveAnim.value = withTiming(-35, { duration: 300, easing: Easing.in(Easing.ease) }, (finished) => {
+          if (finished) {
+            soloMoveAnim.value = 35;
+          }
+        });
+        soloFadeAnim.value = withTiming(0, { duration: 250 });
       }
     };
-  }, [currentIndex, mantraType]);
+  }, [currentIndex, mantraType, soloMoveAnim, soloFadeAnim, activeIndexAnim]);
 
   // Synchronized progress calculation for other live jaaps
   useEffect(() => {
@@ -996,6 +1031,10 @@ export default function LiveJaapRoomView() {
 
   const lastReactionTimeRef = useRef<number>(0);
 
+  const handleReactionComplete = useCallback((id: number) => {
+    setReactions(prev => prev.filter(r => r.id !== id));
+  }, []);
+
   const addReaction = useCallback((emoji: string, broadcast = true) => {
     const now = Date.now();
     if (!broadcast && now - lastReactionTimeRef.current < 180) {
@@ -1004,22 +1043,14 @@ export default function LiveJaapRoomView() {
     lastReactionTimeRef.current = now;
 
     const id = now + Math.random();
-    const anim = new Animated.Value(0);
     setReactions(prev => {
       const updated = prev.length >= 6 ? prev.slice(1) : prev;
-      return [...updated, { id, emoji, anim }];
+      return [...updated, { id, emoji }];
     });
     if (broadcast) {
       const rName = 'jaap_' + (mantraType || 'gayatri');
       socketService.emitEvent('jaap_reaction', { room: rName, emoji });
     }
-    Animated.timing(anim, {
-      toValue: 1, duration: 1800, easing: Easing.out(Easing.quad), useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        setReactions(prev => prev.filter(r => r.id !== id));
-      }
-    });
   }, [mantraType]);
 
   useEffect(() => {
@@ -1320,14 +1351,11 @@ export default function LiveJaapRoomView() {
       
       <View style={styles.reactionOverlay} pointerEvents="none">
         {reactions.map(r => (
-          <Animated.Text key={r.id} style={[styles.floatingEmoji, {
-             opacity: r.anim.interpolate({ inputRange: [0, 0.1, 0.8, 1], outputRange: [0, 1, 1, 0] }),
-             transform: [
-               { translateY: r.anim.interpolate({ inputRange: [0, 1], outputRange: [0, -300] }) },
-               { translateX: r.anim.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, 15, -15, 10, 0] }) },
-               { scale: r.anim.interpolate({ inputRange: [0, 0.2], outputRange: [0.6, 1.2], extrapolate: 'clamp' }) }
-             ]
-          }]}>{r.emoji}</Animated.Text>
+          <ReanimatedFloatingEmoji
+            key={r.id}
+            emoji={r.emoji}
+            onComplete={() => handleReactionComplete(r.id)}
+          />
         ))}
       </View>
     </ImageBackground>

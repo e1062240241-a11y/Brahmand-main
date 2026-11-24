@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Platform, InteractionManager, Dimensions, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, Platform, InteractionManager, Dimensions } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  interpolate,
+} from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useIsFocused } from 'expo-router';
 import { OmSpinner, OmRefreshControl } from '../CustomRefreshControl';
@@ -384,27 +391,22 @@ const FeedSection: React.FC<FeedSectionProps> = ({
     }
   }, []);
 
-  const androidRefreshAnim = useRef(new Animated.Value(0)).current;
+  const androidRefreshAnim = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       if (isRefreshing) {
-        Animated.spring(androidRefreshAnim, {
-          toValue: 1,
-          friction: 8,
-          tension: 40,
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withSpring(1, { damping: 16, stiffness: 120 });
       } else {
-        Animated.timing(androidRefreshAnim, {
-          toValue: 0,
-          duration: 250,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: false,
-        }).start();
+        androidRefreshAnim.value = withTiming(0, { duration: 250 });
       }
     }
   }, [isRefreshing, androidRefreshAnim]);
+
+  const androidRefreshAnimatedStyle = useAnimatedStyle(() => ({
+    height: interpolate(androidRefreshAnim.value, [0, 1], [0, 52]),
+    opacity: interpolate(androidRefreshAnim.value, [0, 0.4, 1], [0, 0.5, 1]),
+  }));
 
   const [pullProgress, setPullProgress] = useState(0);
 
@@ -436,28 +438,16 @@ const FeedSection: React.FC<FeedSectionProps> = ({
 
   const listHeader = useMemo(() => {
     if (Platform.OS === 'android') {
-      const androidHeight = androidRefreshAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 52],
-      });
-      const androidOpacity = androidRefreshAnim.interpolate({
-        inputRange: [0, 0.4, 1],
-        outputRange: [0, 0.5, 1],
-      });
-
       return (
         <View style={styles.headerWrapper}>
-          <Animated.View
+          <Reanimated.View
             style={[
               styles.androidRefreshContainer,
-              {
-                height: androidHeight,
-                opacity: androidOpacity,
-              },
+              androidRefreshAnimatedStyle,
             ]}
           >
             <OmSpinner refreshing={isRefreshing} size={36} />
-          </Animated.View>
+          </Reanimated.View>
           {homeHeader}
         </View>
       );

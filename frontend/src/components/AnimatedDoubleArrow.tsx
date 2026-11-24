@@ -1,6 +1,15 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  withDelay,
+  Easing,
+} from 'react-native-reanimated';
 
 interface AnimatedDoubleArrowProps {
   color?: string;
@@ -11,89 +20,74 @@ export const AnimatedDoubleArrow = React.memo(({
   color = '#FF7B00',
   size = 11,
 }: AnimatedDoubleArrowProps) => {
-  const transX1 = useRef(new Animated.Value(0)).current;
-  const transX2 = useRef(new Animated.Value(0)).current;
-  const opacity1 = useRef(new Animated.Value(0.65)).current;
-  const opacity2 = useRef(new Animated.Value(0.65)).current;
+  const transX1 = useSharedValue(0);
+  const opacity1 = useSharedValue(0.65);
+  const transX2 = useSharedValue(0);
+  const opacity2 = useSharedValue(0.65);
 
   useEffect(() => {
-    // Chevron 1: subtle nudge forward + opacity glow, return, rest
-    const anim1 = Animated.sequence([
-      Animated.parallel([
-        Animated.timing(transX1, {
-          toValue: 4,
-          duration: 320,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity1, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.parallel([
-        Animated.timing(transX1, {
-          toValue: 0,
-          duration: 320,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity1, {
-          toValue: 0.65,
-          duration: 320,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.delay(1200),
-    ]);
-
-    // Chevron 2: 70ms trailing delay to create a polished subtle >> wave
-    const anim2 = Animated.sequence([
-      Animated.delay(70),
-      Animated.parallel([
-        Animated.timing(transX2, {
-          toValue: 4.5,
-          duration: 320,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity2, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.parallel([
-        Animated.timing(transX2, {
-          toValue: 0,
-          duration: 320,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity2, {
-          toValue: 0.65,
-          duration: 320,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.delay(1130),
-    ]);
-
-    const loopAnim = Animated.loop(
-      Animated.parallel([anim1, anim2])
+    // Chevron 1: subtle nudge forward + opacity glow, return, rest (UI thread)
+    transX1.value = withRepeat(
+      withSequence(
+        withTiming(4, { duration: 320, easing: Easing.out(Easing.cubic) }),
+        withTiming(0, { duration: 320, easing: Easing.inOut(Easing.quad) }),
+        withDelay(1200, withTiming(0, { duration: 0 }))
+      ),
+      -1,
+      false
     );
 
-    loopAnim.start();
+    opacity1.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 250 }),
+        withTiming(0.65, { duration: 320, easing: Easing.inOut(Easing.quad) }),
+        withDelay(1200, withTiming(0.65, { duration: 0 }))
+      ),
+      -1,
+      false
+    );
 
-    return () => {
-      loopAnim.stop();
-    };
+    // Chevron 2: 70ms trailing delay to create a polished subtle >> wave (UI thread)
+    transX2.value = withDelay(
+      70,
+      withRepeat(
+        withSequence(
+          withTiming(4.5, { duration: 320, easing: Easing.out(Easing.cubic) }),
+          withTiming(0, { duration: 320, easing: Easing.inOut(Easing.quad) }),
+          withDelay(1130, withTiming(0, { duration: 0 }))
+        ),
+        -1,
+        false
+      )
+    );
+
+    opacity2.value = withDelay(
+      70,
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: 250 }),
+          withTiming(0.65, { duration: 320, easing: Easing.inOut(Easing.quad) }),
+          withDelay(1130, withTiming(0.65, { duration: 0 }))
+        ),
+        -1,
+        false
+      )
+    );
   }, [transX1, transX2, opacity1, opacity2]);
+
+  const style1 = useAnimatedStyle(() => ({
+    transform: [{ translateX: transX1.value }],
+    opacity: opacity1.value,
+  }));
+
+  const style2 = useAnimatedStyle(() => ({
+    transform: [{ translateX: transX2.value }],
+    opacity: opacity2.value,
+  }));
 
   return (
     <Animated.View style={styles.container} pointerEvents="none">
-      <Animated.View style={{ transform: [{ translateX: transX1 }], opacity: opacity1 }}>
+      <Animated.View style={style1}>
         <Ionicons
           name="chevron-forward"
           size={size}
@@ -101,7 +95,7 @@ export const AnimatedDoubleArrow = React.memo(({
           style={{ marginRight: -size * 0.4 }}
         />
       </Animated.View>
-      <Animated.View style={{ transform: [{ translateX: transX2 }], opacity: opacity2 }}>
+      <Animated.View style={style2}>
         <Ionicons
           name="chevron-forward"
           size={size}

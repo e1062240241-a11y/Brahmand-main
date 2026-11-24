@@ -3,13 +3,13 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   Image,
   Linking,
   Platform,
   ImageSourcePropType,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -121,7 +121,12 @@ export const PilgrimageTravelSection: React.FC<PilgrimageTravelSectionProps> = (
       {!hasNoNearbyData && (
         <View style={styles.filterChipContainer}>
           <Text style={styles.filterChipLabel}>Proximity:</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <Animated.ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8 }}
+            scrollEventThrottle={16}
+          >
             {DISTANCE_FILTERS.map((f) => {
               const active = selectedMaxDist === f.value;
               return (
@@ -137,7 +142,7 @@ export const PilgrimageTravelSection: React.FC<PilgrimageTravelSectionProps> = (
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </Animated.ScrollView>
         </View>
       )}
 
@@ -176,12 +181,13 @@ export const PilgrimageTravelSection: React.FC<PilgrimageTravelSectionProps> = (
           <View style={[styles.sectionHeader, { marginTop: 28 }]}>
             <Text style={styles.sectionTitle}>{data.journeyTitle}</Text>
           </View>
-          <ScrollView
+          <Animated.ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             snapToInterval={180}
             decelerationRate="fast"
             contentContainerStyle={styles.horizontalScrollPadding}
+            scrollEventThrottle={16}
           >
             {circuitJourney.map((item) => (
               <CircuitJourneyCard
@@ -191,7 +197,7 @@ export const PilgrimageTravelSection: React.FC<PilgrimageTravelSectionProps> = (
                 router={router}
               />
             ))}
-          </ScrollView>
+          </Animated.ScrollView>
         </>
       )}
     </View>

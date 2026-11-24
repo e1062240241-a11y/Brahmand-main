@@ -1,5 +1,12 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Dimensions, Pressable, Platform, Modal } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Dimensions, Pressable, Platform, Modal } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  interpolate,
+} from 'react-native-reanimated';
 import { COLORS } from '../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -20,36 +27,30 @@ export const BlockConfirmationModal: React.FC<BlockConfirmationModalProps> = ({
   username,
   isBlocked,
 }) => {
-  const animatedValue = useRef(new Animated.Value(0)).current;
+  const animatedValue = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      Animated.spring(animatedValue, {
-        toValue: 1,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 8,
-      }).start();
+      animatedValue.value = withSpring(1, {
+        damping: 14,
+        stiffness: 140,
+      });
     } else {
-      Animated.timing(animatedValue, {
-        toValue: 0,
+      animatedValue.value = withTiming(0, {
         duration: 150,
-        useNativeDriver: true,
-      }).start();
+      });
     }
   }, [visible]);
 
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(animatedValue.value, [0, 1], [0, 0.5]),
+  }));
+
+  const dialogStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(animatedValue.value, [0, 1], [0.9, 1]) }],
+  }));
+
   if (!visible) return null;
-
-  const backdropOpacity = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.5],
-  });
-
-  const scale = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.9, 1],
-  });
 
   const title = isBlocked ? 'Unblock User' : 'Block User';
   const description = isBlocked
@@ -69,12 +70,12 @@ export const BlockConfirmationModal: React.FC<BlockConfirmationModalProps> = ({
     >
       <View style={styles.modalOverlay}>
         {/* Backdrop */}
-        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+        <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
 
         {/* Dialog Box */}
-        <Animated.View style={[styles.dialogContainer, { transform: [{ scale }] }]}>
+        <Animated.View style={[styles.dialogContainer, dialogStyle]}>
           <View style={styles.iconContainer}>
             <Ionicons
               name={isBlocked ? 'checkmark-circle-outline' : 'ban-outline'}

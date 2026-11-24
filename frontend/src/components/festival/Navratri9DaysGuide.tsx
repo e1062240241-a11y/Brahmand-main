@@ -6,10 +6,15 @@ import {
   TouchableOpacity,
   Dimensions,
   Platform,
-  ScrollView,
   ActivityIndicator,
-  Animated,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,6 +25,7 @@ import { NAVDURGA_9_DAYS, NavdurgaDayDetail } from '../../data/navdurgaDaysData'
 import { BORDER_RADIUS } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
 import { shareNavratriDayPdf } from '../../utils/generateNavratriDayPdf';
+import { OmSpinner } from '../CustomRefreshControl';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -130,9 +136,33 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
   // Active day index throughout the day (Day 1..9 based on festival date, default Day 1)
   const activeFestivalDayIndex = todayFestivalDayIndex >= 0 ? todayFestivalDayIndex : 0;
 
-  const arrowBounceAnim = useRef(new Animated.Value(0)).current;
-  const arrowGlowAnim = useRef(new Animated.Value(0.5)).current;
-  const borderPulseAnim = useRef(new Animated.Value(0.6)).current;
+  const arrowBounceAnim = useSharedValue(0);
+  const arrowGlowAnim = useSharedValue(0.5);
+  const borderPulseAnim = useSharedValue(0.6);
+
+  useEffect(() => {
+    arrowBounceAnim.value = withRepeat(
+      withSequence(
+        withTiming(-4, { duration: 600 }),
+        withTiming(0, { duration: 600 })
+      ),
+      -1,
+      true
+    );
+    arrowGlowAnim.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 600 }),
+        withTiming(0.4, { duration: 600 })
+      ),
+      -1,
+      true
+    );
+  }, []);
+
+  const arrowAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: arrowGlowAnim.value,
+    transform: [{ translateY: arrowBounceAnim.value }],
+  }));
 
   useEffect(() => {
     if (viewMode !== 'color_select') return;
@@ -209,7 +239,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
     const isTodayWhite = todayNavdurgaDay.colorHex === '#FFFFFF' || todayNavdurgaDay.colorHex === '#EEEEEE';
 
     return (
-      <ScrollView
+      <Animated.ScrollView
         style={styles.colorSelectScroll}
         contentContainerStyle={[
           styles.colorSelectScrollInner,
@@ -217,6 +247,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
         ]}
         showsVerticalScrollIndicator={false}
         bounces={true}
+        scrollEventThrottle={16}
       >
         {/* Top Header Row with Transparent Back Button & Transparent Icon-only Share Button */}
         <View style={styles.headerRow}>
@@ -245,7 +276,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
             accessibilityLabel={`Share ${todayFestivalDayIndex >= 0 ? todayNavdurgaDay.deviName : activeDay.deviName} Navratri guide PDF`}
           >
             {isSharingPdf ? (
-              <ActivityIndicator size="small" color="#7C2D12" />
+              <OmSpinner size="small" color="#7C2D12" refreshing={true} />
             ) : (
               <Ionicons name="share-social-outline" size={22} color="#7C2D12" />
             )}
@@ -395,10 +426,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
                           pointerEvents="none"
                           style={[
                             styles.cardBottomArrowBadge,
-                            {
-                              opacity: arrowGlowAnim,
-                              transform: [{ translateY: arrowBounceAnim }],
-                            },
+                            arrowAnimatedStyle,
                           ]}
                         >
                           <Ionicons name="chevron-up" size={14} color="#FFFFFF" />
@@ -429,7 +457,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
             Tap any <Text style={styles.clickHintHighlight}>Roop</Text> above to explore Her sacred <Text style={styles.clickHintHighlight}>Divine Form</Text>, <Text style={styles.clickHintHighlight}>Mantra</Text> & <Text style={styles.clickHintHighlight}>Katha</Text>
           </Text>
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
     );
   }
 
@@ -510,7 +538,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
           accessibilityLabel="Share today's devi and color PDF"
         >
           {isSharingPdf ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <OmSpinner size="small" color="#FFFFFF" refreshing={true} />
           ) : (
             <Ionicons name="share-social-outline" size={20} color="#FFFFFF" />
           )}
@@ -572,7 +600,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
 
       {/* 5. Scrollable Content Section: Scrolls strictly below the horizontal divider line */}
       <View style={styles.storyScrollAreaBelowDivider}>
-        <ScrollView
+        <Animated.ScrollView
           style={styles.storyScroll}
           contentContainerStyle={[
             styles.storyScrollContent,
@@ -580,6 +608,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
           ]}
           showsVerticalScrollIndicator={false}
           bounces={true}
+          scrollEventThrottle={16}
         >
           {/* Sacred Content Body: Clean Editorial Rows */}
           <View style={styles.storyContentBody}>
@@ -728,7 +757,7 @@ export const Navratri9DaysGuide: React.FC<Navratri9DaysGuideProps> = ({
               </View>
             ) : null}
           </View>
-        </ScrollView>
+        </Animated.ScrollView>
       </View>
     </View>
   );

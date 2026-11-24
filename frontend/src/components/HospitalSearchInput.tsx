@@ -5,12 +5,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   ViewStyle,
   TextStyle,
   Alert,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { FONTS } from '../constants/theme';
 import { searchHospitals, reverseGeocode } from '../services/api';
@@ -279,10 +279,11 @@ export const HospitalSearchInput: React.FC<HospitalSearchInputProps> = ({
             {loading && suggestions.length === 0 ? (
               <Text style={styles.statusText}>Searching hospitals...</Text>
             ) : suggestions.length > 0 ? (
-              <ScrollView
+              <Animated.ScrollView
                 keyboardShouldPersistTaps="handled"
                 nestedScrollEnabled={true}
                 style={styles.suggestionScroll}
+                scrollEventThrottle={16}
               >
                 {suggestions.map((item, index) => (
                   <TouchableOpacity
@@ -309,7 +310,7 @@ export const HospitalSearchInput: React.FC<HospitalSearchInputProps> = ({
                     </View>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             ) : (
               <View>
                 <Text style={styles.statusText}>No hospitals found</Text>

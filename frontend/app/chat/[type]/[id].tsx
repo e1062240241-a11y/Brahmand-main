@@ -1,6 +1,13 @@
 import { formatDateIST, formatTimeIST } from '../../../src/utils/dateUtils';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { View, Text, Image, StyleSheet, FlatList, TextInput, TouchableOpacity, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator, Modal, Alert, Share, Animated, Keyboard, AppState, TouchableWithoutFeedback } from 'react-native';
+import { View, Text, Image, StyleSheet, FlatList, TextInput, TouchableOpacity, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator, Modal, Alert, Share, Keyboard, AppState, TouchableWithoutFeedback } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  runOnJS,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -358,7 +365,18 @@ const ChatScreen = ({
   const [phoneContacts, setPhoneContacts] = useState<ContactsType.Contact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [sharingContact, setSharingContact] = useState(false);
-  const attachmentAnim = useRef(new Animated.Value(0)).current;
+  const attachmentAnim = useSharedValue(0);
+
+  const attachmentAnimatedStyle = useAnimatedStyle(() => {
+    return {
+      opacity: attachmentAnim.value,
+      transform: [
+        {
+          translateY: (1 - attachmentAnim.value) * 300,
+        },
+      ],
+    };
+  });
   const [communityInfo, setCommunityInfo] = useState<any>(() => {
     const cachedData = useChatStore.getState().caches[roomKey];
     return cachedData?.communityInfo || null;
@@ -1328,20 +1346,14 @@ const ChatScreen = ({
 
   const openAttachmentOptions = () => {
     setShowAttachmentOptions(true);
-    Animated.timing(attachmentAnim, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: true,
-    }).start();
+    attachmentAnim.value = withTiming(1, { duration: 180 });
   };
 
   const closeAttachmentOptions = () => {
-    Animated.timing(attachmentAnim, {
-      toValue: 0,
-      duration: 150,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowAttachmentOptions(false);
+    attachmentAnim.value = withTiming(0, { duration: 150 }, (finished) => {
+      if (finished) {
+        runOnJS(setShowAttachmentOptions)(false);
+      }
     });
   };
 
@@ -1781,29 +1793,23 @@ const ChatScreen = ({
                   onPress={closeAttachmentOptions}
                 >
                   <TouchableWithoutFeedback>
-                    <Animated.View
-                      style={{
-                        backgroundColor: '#FFFFFF',
-                        borderTopLeftRadius: 28,
-                        borderTopRightRadius: 28,
-                        paddingHorizontal: 24,
-                        paddingTop: 16,
-                        paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 36) : Math.max(insets.bottom + 20, 28),
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: -4 },
-                        shadowOpacity: 0.15,
-                        shadowRadius: 16,
-                        elevation: 12,
-                        transform: [
-                          {
-                            translateY: attachmentAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [300, 0],
-                            }),
-                          },
-                        ],
-                        opacity: attachmentAnim,
-                      }}
+                    <Reanimated.View
+                      style={[
+                        {
+                          backgroundColor: '#FFFFFF',
+                          borderTopLeftRadius: 28,
+                          borderTopRightRadius: 28,
+                          paddingHorizontal: 24,
+                          paddingTop: 16,
+                          paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 36) : Math.max(insets.bottom + 20, 28),
+                          shadowColor: '#000',
+                          shadowOffset: { width: 0, height: -4 },
+                          shadowOpacity: 0.15,
+                          shadowRadius: 16,
+                          elevation: 12,
+                        },
+                        attachmentAnimatedStyle,
+                      ]}
                     >
                       {/* Drag Handle */}
                       <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#E0E0E0', alignSelf: 'center', marginBottom: 20 }} />
@@ -1890,7 +1896,7 @@ const ChatScreen = ({
                           </Text>
                         </TouchableOpacity>
                       </View>
-                    </Animated.View>
+                    </Reanimated.View>
                   </TouchableWithoutFeedback>
                 </TouchableOpacity>
               </Modal>

@@ -7,14 +7,20 @@ import {
   TouchableOpacity,
   Image,
   Dimensions,
-  Animated,
-  Easing,
   StatusBar,
   Share,
   Alert,
   TextInput,
   Platform,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  interpolate,
+  Easing as ReanimatedEasing,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -191,7 +197,7 @@ export default function AcharyaShamikHimalayanProfileScreen() {
   const { t } = useTranslation();
   const isHindi = t('language') === 'hi';
 
-  const cloudMoveAnim = useRef(new Animated.Value(0)).current;
+  const cloudMoveAnim = useSharedValue(0);
 
   // Interactive States
   const [activeTab, setActiveTab] = useState<'journey' | 'teachings' | 'videos' | 'blessing'>('journey');
@@ -225,15 +231,15 @@ export default function AcharyaShamikHimalayanProfileScreen() {
   const [timeLeft, setTimeLeft] = useState(calculateTimeLeft());
 
   useEffect(() => {
-    // Drifting Mountain Mist/Clouds
-    Animated.loop(
-      Animated.timing(cloudMoveAnim, {
-        toValue: 1,
+    // Drifting Mountain Mist/Clouds on UI thread
+    cloudMoveAnim.value = withRepeat(
+      withTiming(1, {
         duration: 40000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    ).start();
+        easing: ReanimatedEasing.linear,
+      }),
+      -1,
+      false
+    );
 
     // Live countdown interval
     const timer = setInterval(() => {
@@ -241,12 +247,11 @@ export default function AcharyaShamikHimalayanProfileScreen() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [cloudMoveAnim]);
 
-  const translateClouds = cloudMoveAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-50, SCREEN_WIDTH + 50],
-  });
+  const cloudAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(cloudMoveAnim.value, [0, 1], [-50, SCREEN_WIDTH + 50]) }],
+  }));
 
   const handleInterestedToggle = () => {
     const nextState = !isInterested;
@@ -303,8 +308,8 @@ export default function AcharyaShamikHimalayanProfileScreen() {
         style={StyleSheet.absoluteFillObject}
       />
 
-      {/* Animated Drifting Soft Cloud Layer */}
-      <Animated.View style={[styles.driftingCloud, { transform: [{ translateX: translateClouds }] }]}>
+      {/* Animated Drifting Soft Cloud Layer on UI Thread */}
+      <Animated.View style={[styles.driftingCloud, cloudAnimatedStyle]}>
         <Ionicons name="cloud-outline" size={90} color="rgba(255, 255, 255, 0.45)" />
       </Animated.View>
 

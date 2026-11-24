@@ -1,6 +1,7 @@
 import { formatDateIST, formatTimeIST, formatDateTimeIST } from '../../src/utils/dateUtils';
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, TouchableWithoutFeedback, Alert, Platform, InteractionManager } from 'react-native';
+import Reanimated, { FadeInDown } from 'react-native-reanimated';
 import { KeyboardAwareScrollView } from '../../src/components/KeyboardAwareScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -387,7 +388,7 @@ function PassportTimelineScreen({
         </Text>
 
         {/* Stats Card */}
-        <View style={styles.statsGrid}>
+        <Reanimated.View entering={FadeInDown.duration(350).springify()} style={styles.statsGrid}>
           <View style={styles.statBoxJourneys}>
             <Text style={styles.statLabel}>Journeys</Text>
             <Text style={styles.statValue}>{journeysCount}</Text>
@@ -410,7 +411,7 @@ function PassportTimelineScreen({
             <Text style={styles.statLabel}>Books</Text>
             <Text style={styles.statValue}>{booksCount}</Text>
           </View>
-        </View>
+        </Reanimated.View>
 
         {/* Filters */}
         <View style={styles.filterContainer}>
@@ -590,7 +591,7 @@ function PassportTimelineScreen({
             <View style={styles.optionsContainer}>
               <Text style={styles.modalTitle}>Filter by Date</Text>
               
-              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 350 }}>
+              <Reanimated.ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 350 }}>
                 {/* Standard Options */}
 
                 <TouchableOpacity 
@@ -677,7 +678,7 @@ function PassportTimelineScreen({
                     <Text style={styles.optionText}>{y}</Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Reanimated.ScrollView>
             </View>
           </View>
         </TouchableWithoutFeedback>

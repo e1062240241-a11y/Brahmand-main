@@ -7,11 +7,12 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
-  ScrollView,
   Platform,
   Keyboard,
   Dimensions,
+  ScrollView,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -223,7 +224,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           {searching && <ActivityIndicator size="small" color={COLORS.primary} style={{ marginVertical: SPACING.xs }} />}
 
           {searchResults.length > 0 && (
-            <ScrollView style={styles.suggestionsList} keyboardShouldPersistTaps="handled">
+            <Animated.ScrollView style={styles.suggestionsList} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}>
               {searchResults.map((item, index) => (
                 <TouchableOpacity
                   key={index}
@@ -236,7 +237,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                   </Text>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
+            </Animated.ScrollView>
           )}
         </View>
 

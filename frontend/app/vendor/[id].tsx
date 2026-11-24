@@ -13,8 +13,15 @@ import {
   Dimensions,
   Platform,
   Modal,
-  Animated,
 } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  withSequence,
+  runOnJS,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,49 +56,63 @@ export default function VendorProfileScreen() {
 
   // Transition state & animation values for business creation (lasts 2.5-3 seconds)
   const [showCreationTransition, setShowCreationTransition] = React.useState(justCreated === 'true');
-  const creationFadeAnim = React.useRef(new Animated.Value(1)).current;
-  const creationScaleAnim = React.useRef(new Animated.Value(0.85)).current;
-  const creationProgressAnim = React.useRef(new Animated.Value(0)).current;
-  const editBtnPulseAnim = React.useRef(new Animated.Value(1)).current;
+  const creationFadeAnim = useSharedValue(1);
+  const creationScaleAnim = useSharedValue(0.85);
+  const creationProgressAnim = useSharedValue(0);
+  const editBtnPulseAnim = useSharedValue(1);
+
+  const onCreationAnimationEnd = React.useCallback(() => {
+    setShowCreationTransition(false);
+    router.setParams({ justCreated: undefined });
+
+    // Pulse edit profile button to attract attention on UI thread
+    editBtnPulseAnim.value = withSequence(
+      withTiming(1.25, { duration: 250 }),
+      withTiming(1, { duration: 250 }),
+      withTiming(1.2, { duration: 200 }),
+      withTiming(1, { duration: 200 })
+    );
+  }, [router, editBtnPulseAnim]);
 
   React.useEffect(() => {
     if (justCreated === 'true') {
       setShowCreationTransition(true);
+      creationFadeAnim.value = 1;
+      creationScaleAnim.value = 0.85;
+      creationProgressAnim.value = 0;
 
-      // Spring in card
-      Animated.spring(creationScaleAnim, {
-        toValue: 1,
-        friction: 6,
-        tension: 40,
-        useNativeDriver: true,
-      }).start();
+      // Spring in card (UI thread)
+      creationScaleAnim.value = withSpring(1, { damping: 15, stiffness: 100 });
 
-      // Fill progress bar over 2.5 seconds (2500ms)
-      Animated.timing(creationProgressAnim, {
-        toValue: 1,
-        duration: 2500,
-        useNativeDriver: false,
-      }).start(() => {
-        // Fade out overlay over 500ms
-        Animated.timing(creationFadeAnim, {
-          toValue: 0,
-          duration: 500,
-          useNativeDriver: true,
-        }).start(() => {
-          setShowCreationTransition(false);
-          router.setParams({ justCreated: undefined });
-
-          // Pulse edit profile button to attract attention
-          Animated.sequence([
-            Animated.timing(editBtnPulseAnim, { toValue: 1.25, duration: 250, useNativeDriver: true }),
-            Animated.timing(editBtnPulseAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
-            Animated.timing(editBtnPulseAnim, { toValue: 1.2, duration: 200, useNativeDriver: true }),
-            Animated.timing(editBtnPulseAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-          ]).start();
-        });
+      // Fill progress bar over 2.5 seconds (2500ms) on UI thread
+      creationProgressAnim.value = withTiming(1, { duration: 2500 }, (finished) => {
+        if (finished) {
+          // Fade out overlay over 500ms
+          creationFadeAnim.value = withTiming(0, { duration: 500 }, (fadeFinished) => {
+            if (fadeFinished) {
+              runOnJS(onCreationAnimationEnd)();
+            }
+          });
+        }
       });
     }
-  }, [justCreated]);
+  }, [justCreated, onCreationAnimationEnd, creationFadeAnim, creationScaleAnim, creationProgressAnim]);
+
+  const editBtnAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: editBtnPulseAnim.value }],
+  }));
+
+  const creationOverlayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: creationFadeAnim.value,
+  }));
+
+  const creationCardAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: creationScaleAnim.value }],
+  }));
+
+  const progressBarAnimatedStyle = useAnimatedStyle(() => ({
+    width: `${creationProgressAnim.value * 100}%`,
+  }));
 
   // First try from targeted storeVendor, fall back to API fetch
   const vendor = storeVendor || fetchedVendor;
@@ -442,7 +463,7 @@ export default function VendorProfileScreen() {
           </View>
         </View>
         {isOwner && (
-          <Animated.View style={{ transform: [{ scale: editBtnPulseAnim }] }}>
+          <Reanimated.View style={editBtnAnimatedStyle}>
             <TouchableOpacity 
               style={{
                 flexDirection: 'row',
@@ -462,7 +483,7 @@ export default function VendorProfileScreen() {
               <Ionicons name="pencil" size={14} color="#FFF" style={{ marginRight: 4 }} />
               <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '700' }}>Edit Profile</Text>
             </TouchableOpacity>
-          </Animated.View>
+          </Reanimated.View>
         )}
       </View>
 
@@ -756,21 +777,17 @@ export default function VendorProfileScreen() {
       </Modal>
       {/* 2-3 Second Business Creation Transition Overlay */}
       {showCreationTransition && (
-        <Animated.View
+        <Reanimated.View
           style={[
             styles.creationOverlay,
-            {
-              opacity: creationFadeAnim,
-            },
+            creationOverlayAnimatedStyle,
           ]}
           pointerEvents="auto"
         >
-          <Animated.View
+          <Reanimated.View
             style={[
               styles.creationCard,
-              {
-                transform: [{ scale: creationScaleAnim }],
-              },
+              creationCardAnimatedStyle,
             ]}
           >
             <LinearGradient
@@ -790,15 +807,10 @@ export default function VendorProfileScreen() {
 
               {/* Progress bar container (2.5s fill) */}
               <View style={styles.progressBarBackground}>
-                <Animated.View
+                <Reanimated.View
                   style={[
                     styles.progressBarFill,
-                    {
-                      width: creationProgressAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: ['0%', '100%'],
-                      }),
-                    },
+                    progressBarAnimatedStyle,
                   ]}
                 />
               </View>
@@ -810,8 +822,8 @@ export default function VendorProfileScreen() {
                 </Text>
               </View>
             </LinearGradient>
-          </Animated.View>
-        </Animated.View>
+          </Reanimated.View>
+        </Reanimated.View>
       )}
     </LinearGradient>
   );

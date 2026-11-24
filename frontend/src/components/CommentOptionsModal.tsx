@@ -1,5 +1,11 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, Pressable, Animated, Dimensions } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, Pressable, Dimensions } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  interpolate,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
@@ -17,59 +23,42 @@ interface CommentOptionsModalProps {
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-// Varnish fix: Wrapped CommentOptionsModal in React.memo with displayName, refactored Animated.Value to lazy useRef initialization,
-// extracted inline pressed styles & modal container zIndex to StyleSheet.create to prevent garbage collection pressure,
-// and replaced `any` type casting on Ionicons name with ComponentProps<typeof Ionicons>['name'].
 export const CommentOptionsModal: React.FC<CommentOptionsModalProps> = React.memo(({
   visible,
   onClose,
   options,
 }) => {
   const insets = useSafeAreaInsets();
-  const animRef = useRef<Animated.Value | null>(null);
-  if (!animRef.current) {
-    animRef.current = new Animated.Value(0);
-  }
-  const animatedValue = animRef.current;
+  const animatedValue = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      Animated.timing(animatedValue, {
-        toValue: 1,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
+      animatedValue.value = withTiming(1, { duration: 250 });
     } else {
-      Animated.timing(animatedValue, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+      animatedValue.value = withTiming(0, { duration: 200 });
     }
-  }, [visible, animatedValue]);
+  }, [visible]);
+
+  const overlayStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(animatedValue.value, [0, 1], [0, 0.4]),
+  }));
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(animatedValue.value, [0, 1], [SCREEN_HEIGHT, 0]) }],
+  }));
 
   if (!visible) return null;
 
-  const backdropOpacity = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.4],
-  });
-
-  const sheetTranslateY = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [SCREEN_HEIGHT, 0],
-  });
-
   return (
     <View style={styles.modalContainer}>
-      <Animated.View style={[styles.overlay, { opacity: backdropOpacity }]}>
+      <Animated.View style={[styles.overlay, overlayStyle]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       
       <View style={styles.keyboardAvoidingContainer} pointerEvents="box-none">
         <Pressable style={styles.flexFill} onPress={onClose} />
         
-        <Animated.View style={[styles.sheet, { transform: [{ translateY: sheetTranslateY }], paddingBottom: Platform.OS === 'android' ? Math.max(insets.bottom + 16, 28) : Math.max(insets.bottom, 16) }]}>
+        <Animated.View style={[styles.sheet, sheetStyle, { paddingBottom: Platform.OS === 'android' ? Math.max(insets.bottom + 16, 28) : Math.max(insets.bottom, 16) }]}>
           {/* Grab Handle */}
           <View style={styles.handleBar} />
 
