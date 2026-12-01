@@ -5,8 +5,10 @@ Provides chapter story JSON loading with validation, and scene audio streaming
 with HTTP Range support and embedded X-Timing-Manifest cue headers.
 """
 
+import asyncio
 import json
 from pathlib import Path
+from typing import Dict
 from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -27,6 +29,61 @@ _tts_adapter = EdgeTTSAdapter(
     block_pause_ms=850,
 )
 _cache_manager = AudioCacheManager()
+_warm_tasks: Dict[int, asyncio.Task] = {}
+
+
+def _build_opening_scene(validated_chapter: GitaStoryChapter) -> StoryScene:
+    chapter = validated_chapter.chapter
+    return StoryScene(
+        scene_id="opening",
+        seq=1,
+        title_hi=f"अध्याय {chapter}: {validated_chapter.title_hindi} (प्रस्तावना)",
+        title_en=f"Chapter {chapter}: {validated_chapter.title_english} (Prologue)",
+        start_verse=1,
+        end_verse=1,
+        display_range=f"अध्याय {chapter}",
+        narrative_hindi=(
+            f"श्रीमद्भगवद्गीता। अध्याय {chapter}—{validated_chapter.title_hindi}। "
+            f"{validated_chapter.time_opening_monologue}"
+        ),
+        dialogues=[],
+        chintan_bindu=ChintanBindu(
+            sutra_title="काल-चेतना और मानवीय द्वंद्व",
+            vedantic_concept="सनातन काल-प्रवाह (Cosmic Perspective)",
+            inner_reflection="समय की अनंत धारा में हर द्वंद्व, हर संघर्ष और हर मोह अपनी नश्वरता को पहचानता है।",
+        ),
+        deeper_study_ref=f"/library/bhagavad-gita-3d?chapter={chapter}",
+        transcript=f"मैं समय हूँ। अध्याय {chapter}: {validated_chapter.title_hindi}। {validated_chapter.time_opening_monologue}",
+        duration_seconds_est=55,
+    )
+
+
+async def _warm_chapter_audio(chapter: int, validated_chapter: GitaStoryChapter) -> None:
+    try:
+        segments = [_build_opening_scene(validated_chapter)] + list(validated_chapter.scenes)
+        for seg in segments:
+            try:
+                await _cache_manager.ensure_cache_exists(
+                    chapter=chapter,
+                    scene_id=seg.scene_id,
+                    tts_adapter=_tts_adapter,
+                    scene_data=seg,
+                )
+            except Exception as e:
+                print(f"[StoryRoutes] Background warm error ch{chapter}/{seg.scene_id}: {e}")
+    finally:
+        _warm_tasks.pop(chapter, None)
+
+
+def _schedule_chapter_warm(chapter: int, validated_chapter: GitaStoryChapter) -> None:
+    existing = _warm_tasks.get(chapter)
+    if existing is not None and not existing.done():
+        return
+    try:
+        loop = asyncio.get_running_loop()
+        _warm_tasks[chapter] = loop.create_task(_warm_chapter_audio(chapter, validated_chapter))
+    except RuntimeError:
+        pass
 
 
 @story_router.get("/story/{chapter}", summary="Get dramatic story chapter script with acts and dialogues")
@@ -48,6 +105,7 @@ async def get_gita_story_chapter(chapter: int):
 
         # Validate strictly against Pydantic schema
         validated_chapter = GitaStoryChapter.model_validate(raw_data)
+        _schedule_chapter_warm(chapter, validated_chapter)
 
         return JSONResponse(
             content=validated_chapter.model_dump(),
@@ -94,28 +152,7 @@ async def get_gita_story_scene_audio(request: Request, chapter: int, scene_id: s
             raise HTTPException(status_code=500, detail=f"Full chapter audio synthesis failed: {str(e)}")
     else:
         if scene_id in ("opening", "scene_intro", "intro"):
-            target_scene = StoryScene(
-                scene_id="opening",
-                seq=1,
-                title_hi=f"अध्याय {validated_chapter.chapter}: {validated_chapter.title_hindi} (प्रस्तावना)",
-                title_en=f"Chapter {validated_chapter.chapter}: {validated_chapter.title_english} (Prologue)",
-                start_verse=1,
-                end_verse=1,
-                display_range=f"अध्याय {validated_chapter.chapter}",
-                narrative_hindi=(
-                    f"श्रीमद्भगवद्गीता। अध्याय {validated_chapter.chapter}—{validated_chapter.title_hindi}। "
-                    f"{validated_chapter.time_opening_monologue}"
-                ),
-                dialogues=[],
-                chintan_bindu=ChintanBindu(
-                    sutra_title="काल-चेतना और मानवीय द्वंद्व",
-                    vedantic_concept="सनातन काल-प्रवाह (Cosmic Perspective)",
-                    inner_reflection="समय की अनंत धारा में हर द्वंद्व, हर संघर्ष और हर मोह अपनी नश्वरता को पहचानता है।",
-                ),
-                deeper_study_ref=f"/library/bhagavad-gita-3d?chapter={chapter}",
-                transcript=f"मैं समय हूँ। अध्याय {validated_chapter.chapter}: {validated_chapter.title_hindi}। {validated_chapter.time_opening_monologue}",
-                duration_seconds_est=55,
-            )
+            target_scene = _build_opening_scene(validated_chapter)
         else:
             target_scene = next((s for s in validated_chapter.scenes if s.scene_id == scene_id), None)
 
@@ -136,6 +173,8 @@ async def get_gita_story_scene_audio(request: Request, chapter: int, scene_id: s
         except Exception as e:
             print(f"[StoryRoutes] Synthesis error for scene {scene_id}: {e}")
             raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {str(e)}")
+
+        _schedule_chapter_warm(chapter, validated_chapter)
 
     # 3. Serialize timing manifest into URL-encoded header
     encoded_manifest = quote(json.dumps(timing_manifest, ensure_ascii=False))

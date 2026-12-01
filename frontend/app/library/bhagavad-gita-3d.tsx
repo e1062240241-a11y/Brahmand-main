@@ -5,7 +5,6 @@ import {
   Text,
   TouchableOpacity,
   StatusBar,
-  Dimensions,
   Pressable,
   ScrollView,
   ImageBackground,
@@ -14,6 +13,7 @@ import {
   AppState,
   Platform,
   BackHandler,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -39,11 +39,7 @@ import { loadBhagavadGitaChapter, loadBhagavadGitaStoryChapter, prefetchBhagavad
 import { useLanguageStore } from '../../src/utils/i18n';
 import { gitaSpeechService, SpeechLanguage } from '../../src/services/gita-speech-service';
 import { useGitaPlayerStore } from '../../src/store/gitaPlayerStore';
-import { GitaVisualizerView } from '../../src/components/library/GitaVisualizerView';
 import { KathaPravahPlayer } from '../../src/components/library/KathaPravahPlayer';
-import { CosmicAnimatedBackground } from '../../src/components/library/CosmicAnimatedBackground';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // We use the new 3D Bhagavad Gita image provided by the user
 const geeta3DImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/bhagavad_gita_3d_new.webp' };
@@ -157,6 +153,8 @@ const GITA_CHAPTER_NAMES = GITA_CHAPTERS_META.map(m => m.nameHi);
 
 export default function BhagavadGita3DPage() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isCompact = screenWidth < 360;
   const router = useRouter();
   const [isOpened, setIsOpened] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
@@ -724,7 +722,7 @@ export default function BhagavadGita3DPage() {
 
   const bookAnimatedStyle = useAnimatedStyle(() => {
     const rotateY = interpolate(openProgress.value, [0, 1], [0, -110]);
-    const translateX = interpolate(openProgress.value, [0, 1], [0, -SCREEN_WIDTH * 0.6]);
+    const translateX = interpolate(openProgress.value, [0, 1], [0, -screenWidth * 0.6]);
     const scale = interpolate(openProgress.value, [0, 0.5, 1], [1, 1.15, 1.4]);
     const opacity = interpolate(openProgress.value, [0, 0.7, 1], [1, 1, 0]);
 
@@ -765,7 +763,14 @@ export default function BhagavadGita3DPage() {
   };
 
   return (
-    <View style={styles.root}>
+    <View
+      style={[
+        styles.root,
+        nightMode && styles.rootNight,
+        kathaPravahOpen && { backgroundColor: '#080402' },
+      ]}
+    >
+      {kathaPravahOpen && <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />}
       
       {!isOpened ? (
         <LinearGradient
@@ -786,7 +791,10 @@ export default function BhagavadGita3DPage() {
             <Pressable onPress={handleOpenBook}>
               <Image 
                 source={geeta3DImage} 
-                style={styles.bookImage}
+                style={{
+                  width: Math.min(screenWidth * 0.82, 420),
+                  height: Math.min(screenHeight * 0.54, 520),
+                }}
                 resizeMode="contain"
               />
             </Pressable>
@@ -800,7 +808,13 @@ export default function BhagavadGita3DPage() {
           </View>
         </LinearGradient>
       ) : (
-        <View style={{ flex: 1, backgroundColor: nightMode ? '#140E0C' : '#F6EBDD' }}>
+        <View
+          style={{
+            flex: 1,
+            display: kathaPravahOpen ? 'none' : 'flex',
+            backgroundColor: nightMode ? '#140E0C' : '#F6EBDD',
+          }}
+        >
           {/* ── Top Header and Navigation ── */}
           <View
             style={[
@@ -824,10 +838,18 @@ export default function BhagavadGita3DPage() {
                 activeOpacity={0.8}
                 onPress={() => setShowChapterIndex(true)}
               >
-                <Text style={[styles.mainScriptureTitle, nightMode && styles.mainScriptureTitleNight]}>
+                <Text
+                  style={[styles.mainScriptureTitle, nightMode && styles.mainScriptureTitleNight]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   श्रीमद्भगवद्गीता
                 </Text>
-                <Text style={[styles.subChapterSubtitle, nightMode && styles.subChapterSubtitleNight]}>
+                <Text
+                  style={[styles.subChapterSubtitle, nightMode && styles.subChapterSubtitleNight]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   {`अध्याय ${currentChapter} · ${currentMeta.nameHi}`}
                 </Text>
               </TouchableOpacity>
@@ -931,7 +953,7 @@ export default function BhagavadGita3DPage() {
               })}
             </ScrollView>
 
-            {/* Mode Switcher: Classical Verses vs Cosmic Storyteller vs Sacred Visualizer */}
+            {/* Mode Switcher: Classical Verses vs Cosmic Storyteller */}
             <View style={[styles.modeSwitcherContainer, nightMode && styles.modeSwitcherContainerNight]}>
               <TouchableOpacity
                 style={[
@@ -983,59 +1005,17 @@ export default function BhagavadGita3DPage() {
                   कथा प्रवाह
                 </Text>
               </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.modeTabBtn,
-                  viewMode === 'visualizer' && styles.modeTabBtnActive,
-                  nightMode && styles.modeTabBtnNight,
-                  viewMode === 'visualizer' && nightMode && styles.modeTabBtnActiveNight,
-                ]}
-                onPress={() => {
-                  setViewMode('visualizer');
-                  if (!isReciting) {
-                    startRecitingVerse(activeRecitingIndex ?? 0);
-                  }
-                }}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="musical-notes"
-                  size={14}
-                  color={viewMode === 'visualizer' ? '#FFFFFF' : (nightMode ? '#E8D5C4' : '#743B27')}
-                  style={{ marginRight: 4 }}
-                />
-                <Text
-                  style={[
-                    styles.modeTabText,
-                    nightMode && styles.modeTabTextNight,
-                    viewMode === 'visualizer' && styles.modeTabTextActive,
-                  ]}
-                >
-                  🎧 श्रवण दृश्य
-                </Text>
-              </TouchableOpacity>
             </View>
           </View>
 
           {/* ── Main Scrollable Reading Area ── */}
-          <View style={styles.storyCanvas}>
-            {/* Ambient divine wallpaper behind the story mode reading area */}
+          <View style={[styles.storyCanvas, viewMode === 'story' && { backgroundColor: '#0D0603' }]}>
+            {/* Warm Kurukshetra backdrop behind the story mode reading area */}
             {viewMode === 'story' && !kathaPravahOpen && (
               <View style={StyleSheet.absoluteFill} pointerEvents="none">
-                <CosmicAnimatedBackground
-                  style={StyleSheet.absoluteFillObject}
-                  showKaalChakra
-                  speed={0.7}
-                  overlayOpacity={0.5}
-                />
                 <LinearGradient
-                  colors={[
-                    'rgba(5, 4, 10, 0.74)',
-                    'rgba(8, 5, 18, 0.32)',
-                    'rgba(5, 4, 10, 0.9)',
-                  ]}
-                  locations={[0, 0.45, 1]}
+                  colors={['#160A04', '#0D0603', '#070302']}
+                  locations={[0, 0.48, 1]}
                   style={StyleSheet.absoluteFillObject}
                 />
               </View>
@@ -1046,7 +1026,16 @@ export default function BhagavadGita3DPage() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.scrollContent,
-              { paddingBottom: insets.bottom + 90 },
+              {
+                paddingHorizontal: viewMode === 'story' ? 0 : (isCompact ? 12 : 18),
+                paddingTop: viewMode === 'story' ? 6 : 16,
+                paddingBottom: insets.bottom + 90,
+                flexGrow: viewMode === 'story' ? 1 : undefined,
+                justifyContent: viewMode === 'story' ? 'center' : undefined,
+                maxWidth: 740,
+                width: '100%',
+                alignSelf: 'center',
+              },
             ]}
             onScroll={handleScroll}
             onScrollEndDrag={commitProgress}
@@ -1055,35 +1044,7 @@ export default function BhagavadGita3DPage() {
             onContentSizeChange={(_, h) => setContentHeight(h)}
             onLayout={(e) => setLayoutHeight(e.nativeEvent.layout.height)}
           >
-            {viewMode === 'visualizer' ? (
-              <GitaVisualizerView
-                nightMode={nightMode}
-                onSwitchToReading={() => setViewMode('classical')}
-                onPrevVerse={() => {
-                  if (activeRecitingIndex !== null && activeRecitingIndex > 0) {
-                    startRecitingVerse(activeRecitingIndex - 1);
-                  }
-                }}
-                onNextVerse={() => {
-                  if (activeRecitingIndex !== null && activeRecitingIndex < verses.length - 1) {
-                    startRecitingVerse(activeRecitingIndex + 1);
-                  }
-                }}
-                onTogglePlay={togglePlayPauseAudio}
-                onModeChange={(mode) => {
-                  setReciteMode(mode);
-                  if (activeRecitingIndex !== null) {
-                    startRecitingVerse(activeRecitingIndex, mode);
-                  }
-                }}
-                onSpeedChange={(speed) => {
-                  setReciteSpeed(speed);
-                  if (activeRecitingIndex !== null) {
-                    startRecitingVerse(activeRecitingIndex, undefined, speed);
-                  }
-                }}
-              />
-            ) : viewMode === 'story' ? (
+            {viewMode === 'story' ? (
               storyLoading && !storyChapterData ? (
                 <View style={styles.loadingContainer}>
                   <Text style={[styles.loadingText, { color: '#F59E0B' }]}>
@@ -1091,19 +1052,22 @@ export default function BhagavadGita3DPage() {
                   </Text>
                 </View>
               ) : storyChapterData ? (
-                <GitaStoryView
-                  chapterData={storyChapterData}
-                  nightMode
-                  activeCueMark={activeCueMark}
-                  activeCueSceneId={activeCueSceneId}
-                  onPlayScene={(scene) => {
-                    // All story playback flows through the immersive Katha Pravah narrator player
-                    openKathaPravah(scene.scene_id === 'full' ? null : scene.scene_id);
-                  }}
-                  onNavigateToStudy={() => {
-                    setViewMode('classical');
-                  }}
-                />
+                !kathaPravahOpen ? (
+                  <GitaStoryView
+                    chapterData={storyChapterData}
+                    nightMode
+                    isPaused={kathaPravahOpen}
+                    activeCueMark={activeCueMark}
+                    activeCueSceneId={activeCueSceneId}
+                    onPlayScene={(scene) => {
+                      // All story playback flows through the immersive Katha Pravah narrator player
+                      openKathaPravah(scene.scene_id === 'full' ? null : scene.scene_id);
+                    }}
+                    onNavigateToStudy={() => {
+                      setViewMode('classical');
+                    }}
+                  />
+                ) : null
               ) : (
                 <View style={styles.loadingContainer}>
                   <Text style={[styles.loadingText, styles.loadingTextNight]}>
@@ -1174,8 +1138,11 @@ export default function BhagavadGita3DPage() {
               </>
             )}
 
-            {/* Chapter Footer Navigation */}
-            <View style={styles.chapterFooterNav}>
+            {/* Chapter Footer Navigation (hidden in Katha Pravah mode so no text appears below) */}
+            {viewMode !== 'story' && (
+            <View
+              style={styles.chapterFooterNav}
+            >
               {currentChapter > 1 ? (
                 <TouchableOpacity
                   style={[styles.footerNavButton, nightMode && styles.footerNavButtonNight]}
@@ -1202,11 +1169,12 @@ export default function BhagavadGita3DPage() {
                 </TouchableOpacity>
               ) : <View style={{ width: 120 }} />}
             </View>
+            )}
           </ScrollView>
           </View>
 
           {/* ── Floating Sacred Audio Recitation Bar ── */}
-          {isAudioPlayerVisible && viewMode !== 'visualizer' && (
+          {isAudioPlayerVisible && (
             <View
               style={[
                 styles.floatingAudioBar,
@@ -1306,18 +1274,6 @@ export default function BhagavadGita3DPage() {
                 >
                   <Text style={[styles.audioPillText, nightMode && styles.audioPillTextNight]}>
                     {reciteSpeed === 0.85 ? '0.8x' : reciteSpeed === 1.0 ? '1.0x' : '1.2x'}
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Visualizer Mode Button */}
-                <TouchableOpacity
-                  style={[styles.audioPillBtn, { backgroundColor: '#FF8A00' }]}
-                  onPress={() => setViewMode('visualizer')}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Ionicons name="musical-notes" size={13} color="#FFF" style={{ marginRight: 2 }} />
-                  <Text style={[styles.audioPillText, { color: '#FFF', fontWeight: '800' }]}>
-                    दृश्य
                   </Text>
                 </TouchableOpacity>
 
@@ -1660,15 +1616,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  glowBackground: {
-    position: 'absolute',
-    width: SCREEN_WIDTH * 0.9,
-    height: SCREEN_WIDTH * 0.9,
-    borderRadius: SCREEN_WIDTH * 0.45,
-    backgroundColor: 'rgba(198, 161, 107, 0.15)', // Muted gold divine glow
-    alignSelf: 'center',
-    top: SCREEN_HEIGHT * 0.18,
-  },
   contentContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -1678,10 +1625,6 @@ const styles = StyleSheet.create({
   bookTouchArea: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  bookImage: {
-    width: SCREEN_WIDTH * 0.82,
-    height: SCREEN_HEIGHT * 0.58,
   },
   instructionBadge: {
     position: 'absolute',
@@ -1735,7 +1678,8 @@ const styles = StyleSheet.create({
   titleColumn: {
     alignItems: 'center',
     flex: 1,
-    marginHorizontal: 8,
+    minWidth: 0,
+    marginHorizontal: 6,
   },
   mainScriptureTitle: {
     fontSize: 17,
@@ -1843,10 +1787,11 @@ const styles = StyleSheet.create({
   /* Mode Switcher: Classical Verses vs Cosmic Storyteller Mode */
   modeSwitcherContainer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     backgroundColor: 'rgba(116, 59, 39, 0.04)',
     borderTopWidth: 1,

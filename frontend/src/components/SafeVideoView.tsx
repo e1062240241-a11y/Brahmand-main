@@ -1,5 +1,6 @@
 import React, { Component, ReactNode, useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, Platform, Image, AppState } from 'react-native';
+import { Asset } from 'expo-asset';
 import { isVideoUrl } from '../utils/mediaQuality';
 
 let ExpoVideoModule: any = null;
@@ -60,7 +61,7 @@ export const useSafeVideoPlayer = (
   const playerRef = useRef<any>(null);
   const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seekTimeRef = useRef(0);
-  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+  const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background');
   const sourceKey = typeof source === 'string' ? source : JSON.stringify(source);
   const prevSourceKeyRef = useRef(sourceKey);
 
@@ -165,10 +166,11 @@ export const useSafeVideoPlayer = (
 interface SafeVideoViewProps {
   player: any;
   ExpoVideoModule?: any;
-  source?: string;
+  source?: any;
   posterSource?: any;
   style?: any;
   contentFit?: any;
+  surfaceType?: 'textureView' | 'surfaceView';
   nativeControls?: boolean;
   allowsPictureInPicture?: boolean;
   allowsVideoFrameAnalysis?: boolean;
@@ -207,7 +209,28 @@ export class SafeVideoView extends Component<SafeVideoViewProps, SafeVideoViewSt
     if (Platform.OS === 'web' && source) {
       const fitMode = this.props.contentFit || 'fill';
       const cssObjectFit = fitMode === 'contain' ? 'contain' : (fitMode === 'cover' ? 'cover' : 'fill');
-      const resolvedSrc = typeof source === 'string' ? source : ((Image as any).resolveAssetSource?.(source)?.uri || source);
+      let resolvedSrc: string | undefined;
+      if (typeof source === 'string') {
+        resolvedSrc = source;
+      } else if (source && typeof source === 'object') {
+        resolvedSrc = source.uri || source.default;
+      } else if (typeof source === 'number') {
+        try {
+          resolvedSrc = Asset.fromModule(source)?.uri;
+        } catch (_e) {}
+      }
+      if (!resolvedSrc) {
+        resolvedSrc = (Image as any).resolveAssetSource?.(source)?.uri || (typeof source === 'string' ? source : undefined);
+      }
+
+      const flatStyle = (StyleSheet.flatten(this.props.style) as any) || {};
+      const resolvedBorderRadius =
+        typeof flatStyle.borderRadius === 'number'
+          ? flatStyle.borderRadius
+          : flatStyle.position === 'absolute'
+          ? 0
+          : 12;
+
       return (
         <video
           src={resolvedSrc}
@@ -216,44 +239,61 @@ export class SafeVideoView extends Component<SafeVideoViewProps, SafeVideoViewSt
           loop
           muted
           playsInline
+          onCanPlay={(e) => {
+            try {
+              const el = e.currentTarget;
+              if (el.paused) {
+                el.play().catch(() => {});
+              }
+            } catch {}
+          }}
           style={{
             width: '100%',
             height: '100%',
             objectFit: cssObjectFit,
-            borderRadius: 12,
+            borderRadius: resolvedBorderRadius,
             backgroundColor: 'transparent',
+            display: 'block',
           }}
         />
       );
     }
+
+    const posterResizeMode = this.props.contentFit === 'contain' ? 'contain' : 'cover';
 
     if (this.state.hasError || !effectiveExpoModule?.VideoView || !isPlayerValid(player)) {
       if (fallback) return fallback;
       if (posterSource) {
         const posterUri = typeof posterSource === 'string' ? posterSource : posterSource?.uri;
         if (!posterUri || !isVideoUrl(posterUri)) {
-          return <Image source={typeof posterSource === 'string' ? { uri: posterSource } : posterSource} style={[styles.defaultFallback, this.props.style]} resizeMode="cover" />;
+          return <Image source={typeof posterSource === 'string' ? { uri: posterSource } : posterSource} style={[styles.defaultFallback, this.props.style]} resizeMode={posterResizeMode} />;
         }
       }
       return <View style={[styles.defaultFallback, this.props.style]} />;
     }
 
     const VideoViewComponent = effectiveExpoModule.VideoView;
+    const {
+      playsInline: _playsInline,
+      useExoShutter: propUseExoShutter,
+      onError: _onError,
+      style: _style,
+      surfaceType: propSurfaceType,
+      ...nativeVideoProps
+    } = restProps;
+    const resolvedSurfaceType =
+      propSurfaceType ?? (Platform.OS === 'android' ? 'textureView' : undefined);
+    const resolvedUseExoShutter = propUseExoShutter ?? true;
 
     return (
-      <View style={[styles.defaultFallback, this.props.style]}>
-        {posterSource && (
-          <Image
-            source={typeof posterSource === 'string' ? { uri: posterSource } : posterSource}
-            style={StyleSheet.absoluteFillObject}
-            resizeMode="cover"
-          />
-        )}
+      <View style={[styles.defaultFallback, styles.containerOverflow, this.props.style]}>
         <VideoViewComponent
           player={player}
           allowsVideoFrameAnalysis={this.props.allowsVideoFrameAnalysis ?? false}
-          style={StyleSheet.absoluteFillObject}
-          {...restProps}
+          surfaceType={resolvedSurfaceType}
+          useExoShutter={resolvedUseExoShutter}
+          style={styles.videoFill}
+          {...nativeVideoProps}
         />
       </View>
     );
@@ -263,5 +303,13 @@ export class SafeVideoView extends Component<SafeVideoViewProps, SafeVideoViewSt
 const styles = StyleSheet.create({
   defaultFallback: {
     backgroundColor: '#000',
+  },
+  containerOverflow: {
+    overflow: 'hidden',
+  },
+  videoFill: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
   },
 });

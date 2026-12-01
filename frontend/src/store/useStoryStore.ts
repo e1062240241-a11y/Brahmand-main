@@ -11,7 +11,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORY_AUDIO_DEFAULTS } from '../constants/gitaStoryFraming';
 
-export type StoryViewMode = 'classical' | 'story' | 'visualizer';
+export type StoryViewMode = 'classical' | 'story';
 
 export interface StoryState {
   // State
@@ -139,6 +139,17 @@ export const useStoryStore = create<StoryState>()(
         currentPlayingSceneId: null,
         isPlaying: false,
       }),
+      // Coerce any legacy persisted 'visualizer' viewMode back to 'classical'
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState as Partial<StoryState>) || {};
+        const safeViewMode: StoryViewMode =
+          persisted.viewMode === 'story' ? 'story' : 'classical';
+        return {
+          ...currentState,
+          ...persisted,
+          viewMode: safeViewMode,
+        };
+      },
     }
   )
 );

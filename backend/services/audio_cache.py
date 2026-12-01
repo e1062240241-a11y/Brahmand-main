@@ -5,6 +5,7 @@ Manages disk persistence of synthesized scene audio and timing manifests,
 and provides robust HTTP Range chunk streaming for media players.
 """
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,14 @@ class AudioCacheManager:
         else:
             self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._locks: Dict[str, asyncio.Lock] = {}
+
+    def _get_lock(self, key: str) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[key] = lock
+        return lock
 
     def get_cache_path(self, chapter: int, scene_id: str) -> str:
         """Get the absolute file path for a cached scene MP3."""
@@ -62,7 +71,7 @@ class AudioCacheManager:
         audio_file = Path(audio_path_str)
         manifest_file = Path(manifest_path_str)
 
-        # 1. Check if both valid audio and manifest already exist
+        # 1. Check if both valid audio and manifest already exist (fast path)
         if audio_file.exists() and audio_file.stat().st_size > 1000 and manifest_file.exists():
             try:
                 with open(manifest_file, "r", encoding="utf-8") as f:
@@ -71,14 +80,26 @@ class AudioCacheManager:
             except Exception as e:
                 print(f"[AudioCacheManager] Corrupted manifest for {scene_id}, regenerating: {e}")
 
-        # 2. Synthesize audio and generate timing manifest
-        manifest_data = await tts_adapter.generate_scene_audio(scene_data, audio_path_str)
+        # 2. Deduplicate concurrent synthesis for the same (chapter, scene_id)
+        async with self._get_lock(f"{chapter}:{scene_id}"):
+            if audio_file.exists() and audio_file.stat().st_size > 1000 and manifest_file.exists():
+                try:
+                    with open(manifest_file, "r", encoding="utf-8") as f:
+                        manifest_data = json.load(f)
+                    return audio_path_str, manifest_data
+                except Exception:
+                    pass
 
-        # 3. Write manifest JSON
-        with open(manifest_file, "w", encoding="utf-8") as f:
-            json.dump(manifest_data, f, ensure_ascii=False, indent=2)
+            tmp_audio_path = f"{audio_path_str}.tmp"
+            manifest_data = await tts_adapter.generate_scene_audio(scene_data, tmp_audio_path)
+            os.replace(tmp_audio_path, audio_path_str)
 
-        return audio_path_str, manifest_data
+            tmp_manifest_path = f"{manifest_path_str}.tmp"
+            with open(tmp_manifest_path, "w", encoding="utf-8") as f:
+                json.dump(manifest_data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_manifest_path, manifest_path_str)
+
+            return audio_path_str, manifest_data
 
     async def ensure_full_chapter_cache_exists(
         self,

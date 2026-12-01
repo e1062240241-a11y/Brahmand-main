@@ -13,6 +13,10 @@ export const GITA_COSMIC_MEDIA = {
   // Local bundled looping video asset (guaranteed offline / immediate playback on Android & iOS)
   videoLocal: require('../../assets/videos/gita_cosmic_katha_loop.mp4'),
 
+  // Dedicated Katha Pravah background video (Arjuna & Sri Krishna at Kurukshetra sunset)
+  kathaPravahVideoLocal: require('../../assets/videos/gita_katha_pravah_bg.mp4'),
+  kathaPravahPosterLocal: require('../../assets/images/gita_katha_pravah_poster.jpg'),
+
   // Remote streaming video loop endpoint (HTTP 206 supported H.264 MP4)
   videoUrl: `${API_BASE_URL}/api/library/bhagavad-gita/cosmic-video`,
   

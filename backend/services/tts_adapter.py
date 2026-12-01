@@ -153,47 +153,70 @@ class EdgeTTSAdapter(TTSAdapter):
         sentence_silence = get_silence(self.sentence_pause_ms)
         block_silence = get_silence(self.block_pause_ms)
 
-        for block in blocks:
+        # Synthesize all sentences concurrently (bounded) so uncached scenes
+        # complete in a few seconds instead of waiting sequentially per sentence.
+        semaphore = asyncio.Semaphore(6)
+
+        async def _synthesize_sentence(text: str) -> bytes:
+            clean = text.strip()
+            if not clean:
+                return b""
+            async with semaphore:
+                for attempt in range(2):
+                    try:
+                        comm = edge_tts.Communicate(
+                            clean,
+                            self.voice,
+                            rate=self.rate,
+                            pitch=self.pitch,
+                        )
+                        chunks: List[bytes] = []
+                        async for chunk in comm.stream():
+                            if chunk["type"] == "audio":
+                                chunks.append(chunk["data"])
+                        audio = b"".join(chunks)
+                        if audio:
+                            return audio
+                    except Exception as e:
+                        if attempt == 1:
+                            print(f"[EdgeTTSAdapter] Error synthesizing sentence '{clean[:30]}': {e}")
+                        else:
+                            await asyncio.sleep(0.25)
+                return b""
+
+        all_sentence_tasks = [
+            [_synthesize_sentence(s) for s in block.get("sentences", [])]
+            for block in blocks
+        ]
+        flat_tasks = [t for group in all_sentence_tasks for t in group]
+        flat_results = await asyncio.gather(*flat_tasks)
+
+        result_iter = iter(flat_results)
+        block_audios: List[List[bytes]] = []
+        for group in all_sentence_tasks:
+            block_audios.append([next(result_iter) for _ in group])
+
+        for block, sentence_audios in zip(blocks, block_audios):
             sentences = block.get("sentences", [])
             if not sentences:
                 continue
 
             block_start_ms = current_ms
 
-            for s_idx, sentence_text in enumerate(sentences):
-                sentence_text = sentence_text.strip()
-                if not sentence_text:
+            for s_idx, sentence_audio in enumerate(sentence_audios):
+                if not sentence_audio:
                     continue
 
-                try:
-                    comm = edge_tts.Communicate(
-                        sentence_text,
-                        self.voice,
-                        rate=self.rate,
-                        pitch=self.pitch,
-                    )
-                    chunks: List[bytes] = []
-                    async for chunk in comm.stream():
-                        if chunk["type"] == "audio":
-                            chunks.append(chunk["data"])
+                # 48 kbps mono MP3 = 6000 bytes per second = 6 bytes per ms
+                sentence_duration_ms = int(len(sentence_audio) / 6.0)
 
-                    sentence_audio = b"".join(chunks)
-                    if not sentence_audio:
-                        continue
+                audio_segments.append(sentence_audio)
+                current_ms += sentence_duration_ms
 
-                    # 48 kbps mono MP3 = 6000 bytes per second = 6 bytes per ms
-                    sentence_duration_ms = int(len(sentence_audio) / 6.0)
-
-                    audio_segments.append(sentence_audio)
-                    current_ms += sentence_duration_ms
-
-                    # Insert breath pause between sentences (except after the final sentence in a block)
-                    if s_idx < len(sentences) - 1:
-                        audio_segments.append(sentence_silence)
-                        current_ms += self.sentence_pause_ms
-
-                except Exception as e:
-                    print(f"[EdgeTTSAdapter] Error synthesizing sentence '{sentence_text[:30]}': {e}")
+                # Insert breath pause between sentences (except after the final sentence in a block)
+                if s_idx < len(sentences) - 1:
+                    audio_segments.append(sentence_silence)
+                    current_ms += self.sentence_pause_ms
 
             # Register the block's active cue range
             cues.append({
