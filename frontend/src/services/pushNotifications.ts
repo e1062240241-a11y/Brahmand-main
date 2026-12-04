@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from './api';
+import { DailyThoughtItem, getThoughtOfTheDay } from '../constants/dailyThoughts';
+import { useLanguageStore } from '../utils/i18n';
 
 // Dynamic import for web compatibility
 async function getNotificationsModule() {
@@ -359,12 +361,22 @@ export async function scheduleLibraryReadingNotification(
     }
   }
 
-  const title = unfinishedBookName?.trim() 
-    ? '🔖 Pick up your reading session' 
-    : '✨ Unfold sacred wisdom today';
-  const body = unfinishedBookName?.trim()
-    ? `"${unfinishedBookName.trim()}" is waiting for you in your library. Resume reading now and gain deeper insights!`
-    : 'Give some time to begin reading Bhagvad Geeta!';
+  const storedLang = await AsyncStorage.getItem('app_language').catch(() => null);
+  const activeLang = useLanguageStore.getState().language || (storedLang === 'hi' ? 'hi' : 'en');
+  const isHindi = activeLang === 'hi';
+  const thought = getThoughtOfTheDay();
+
+  const cleanBookName = unfinishedBookName?.trim();
+  const title = cleanBookName
+    ? (isHindi ? `🔖 ${cleanBookName} का पठन जारी रखें` : '🔖 Pick up your reading session')
+    : (isHindi ? `✨ आज का पावन विचार · ${thought.bookTitleHi}` : `✨ Thought of the Day · ${thought.bookTitleEn}`);
+  const body = cleanBookName
+    ? (isHindi
+        ? `"${cleanBookName}" पुस्तकालय में आपकी प्रतीक्षा में है। आज का विचार: "${thought.hindi}"`
+        : `"${cleanBookName}" is waiting in your library. Thought of the Day: "${thought.english}"`)
+    : (isHindi
+        ? `“${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
+        : `“${thought.english}” — ${thought.refEn}`);
 
   const delay = triggerSeconds && triggerSeconds > 0 ? triggerSeconds : 1;
 
@@ -373,7 +385,11 @@ export async function scheduleLibraryReadingNotification(
       content: {
         title,
         body,
-        data: { type: 'library_reminder', bookName: unfinishedBookName || '', route: '/library' },
+        data: {
+          type: 'library_reminder',
+          bookName: unfinishedBookName || '',
+          route: cleanBookName ? '/library' : thought.route,
+        },
         sound: __DEV__ ? true : (Platform.OS === 'ios' ? 'bell_ios.caf' : 'bell'),
       },
       trigger: {
@@ -392,71 +408,112 @@ export async function scheduleLibraryReadingNotification(
   }
 }
 
+function buildThoughtNotificationContent(
+  thought: DailyThoughtItem,
+  timeOfDay: 'morning' | 'evening',
+  isHindi: boolean
+) {
+  const emoji = timeOfDay === 'morning' ? '🌅' : '🌙';
+  const title = isHindi
+    ? `${emoji} ${timeOfDay === 'morning' ? 'आज का पावन विचार' : 'संध्या पावन विचार'} · ${thought.bookTitleHi}`
+    : `${emoji} ${timeOfDay === 'morning' ? 'Thought of the Day' : 'Evening Thought'} · ${thought.bookTitleEn}`;
+  const body = isHindi
+    ? `“${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
+    : `“${thought.english}” — ${thought.refEn}`;
+  return { title, body };
+}
+
 /**
- * ✅ FIXED: Uses explicit identifiers and cancels existing notifications before scheduling
- * to prevent duplicate stacking on app restarts.
+ * ✅ Schedules the next 7 days of Morning (8 AM) & Evening (8 PM) Thought of the Day
+ * notifications with unique curated thoughts and deduplicated identifiers.
  */
-export async function scheduleDailyScriptureNotifications(): Promise<{ morningNotifId: string | null; nightNotifId: string | null }> {
+export async function scheduleDailyScriptureNotifications(
+  preferredLang?: 'hi' | 'en'
+): Promise<{ morningNotifId: string | null; nightNotifId: string | null }> {
   if (Platform.OS === 'web') return { morningNotifId: null, nightNotifId: null };
   const Notifications = await getNotificationsModule();
   if (!Notifications) return { morningNotifId: null, nightNotifId: null };
 
+  const storedLang = await AsyncStorage.getItem('app_language').catch(() => null);
+  const activeLang = preferredLang || useLanguageStore.getState().language || (storedLang === 'hi' ? 'hi' : 'en');
+  const isHindi = activeLang === 'hi';
+
   const channelId = 'default_v4';
   const soundFile = __DEV__ ? true : (Platform.OS === 'ios' ? 'bell_ios.caf' : 'bell');
 
+  // Cancel legacy daily identifiers and previously scheduled thought slots before rescheduling
+  try {
+    await Notifications.cancelScheduledNotificationAsync('daily_scripture_morning');
+    await Notifications.cancelScheduledNotificationAsync('daily_scripture_evening');
+    const pending = await Notifications.getAllScheduledNotificationsAsync?.();
+    if (Array.isArray(pending)) {
+      await Promise.all(
+        pending
+          .filter((item: any) => typeof item?.identifier === 'string' && item.identifier.startsWith('daily_thought_'))
+          .map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => {}))
+      );
+    }
+  } catch (_) {}
+
   let morningNotifId: string | null = null;
   let nightNotifId: string | null = null;
+  const now = new Date();
+  const DAYS_AHEAD = 7;
 
-  try {
-    // Cancel existing to prevent duplicates on app restart
-    await Notifications.cancelScheduledNotificationAsync('daily_scripture_morning');
-    
-    morningNotifId = await Notifications.scheduleNotificationAsync({
-      identifier: 'daily_scripture_morning', // ✅ Explicit identifier
-      content: {
-        title: '🌅 Brahmand Library',
-        body: 'Take a moment to read a verse from your favourite scripture this morning.',
-        data: { type: 'scripture_reminder', timeOfDay: 'morning', route: '/library' },
-        sound: soundFile,
-      },
-      trigger: {
-        type: 'daily',
-        hour: 8,
-        minute: 0,
-        repeats: true,
-        channelId,
-      } as any,
-    });
-    console.log(`[Push] Morning scripture notification scheduled (id: ${morningNotifId})`);
-  } catch (e) {
-    console.warn('[Push] Failed to schedule morning scripture notification:', e);
+  const slots: Array<{ timeOfDay: 'morning' | 'evening'; hour: number; thoughtOffset: number }> = [
+    { timeOfDay: 'morning', hour: 8, thoughtOffset: 0 },
+    { timeOfDay: 'evening', hour: 20, thoughtOffset: 1 },
+  ];
+
+  for (let dayOffset = 0; dayOffset < DAYS_AHEAD; dayOffset++) {
+    for (const slot of slots) {
+      const triggerDate = new Date(now);
+      triggerDate.setDate(now.getDate() + dayOffset);
+      triggerDate.setHours(slot.hour, 0, 0, 0);
+
+      // Skip slots that have already passed today
+      if (triggerDate.getTime() <= now.getTime() + 30_000) {
+        continue;
+      }
+
+      const thought = getThoughtOfTheDay(slot.thoughtOffset, triggerDate);
+      const { title, body } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi);
+      const identifier = `daily_thought_${dayOffset}_${slot.timeOfDay}`;
+
+      try {
+        const scheduledId = await Notifications.scheduleNotificationAsync({
+          identifier,
+          content: {
+            title,
+            body,
+            data: {
+              type: 'thought_of_the_day',
+              timeOfDay: slot.timeOfDay,
+              route: thought.route || '/library',
+              bookTitle: isHindi ? thought.bookTitleHi : thought.bookTitleEn,
+            },
+            sound: soundFile,
+          },
+          trigger: {
+            type: 'date',
+            date: triggerDate,
+            channelId,
+          } as any,
+        });
+
+        if (slot.timeOfDay === 'morning' && !morningNotifId) {
+          morningNotifId = scheduledId;
+        }
+        if (slot.timeOfDay === 'evening' && !nightNotifId) {
+          nightNotifId = scheduledId;
+        }
+      } catch (e) {
+        console.warn(`[Push] Failed to schedule ${identifier}:`, e);
+      }
+    }
   }
 
-  try {
-    // Cancel existing to prevent duplicates on app restart
-    await Notifications.cancelScheduledNotificationAsync('daily_scripture_evening');
-
-    nightNotifId = await Notifications.scheduleNotificationAsync({
-      identifier: 'daily_scripture_evening', // ✅ Explicit identifier
-      content: {
-        title: '🌙 Brahmand Library',
-        body: 'Take a moment to read a verse from your favourite scripture this evening.',
-        data: { type: 'scripture_reminder', timeOfDay: 'evening', route: '/library' },
-        sound: soundFile,
-      },
-      trigger: {
-        type: 'daily',
-        hour: 20,
-        minute: 0,
-        repeats: true,
-        channelId,
-      } as any,
-    });
-    console.log(`[Push] Evening scripture notification scheduled (id: ${nightNotifId})`);
-  } catch (e) {
-    console.warn('[Push] Failed to schedule evening scripture notification:', e);
-  }
-
+  console.log(`[Push] Scheduled Thought of the Day notifications (morning: ${morningNotifId}, evening: ${nightNotifId})`);
   return { morningNotifId, nightNotifId };
 }
 

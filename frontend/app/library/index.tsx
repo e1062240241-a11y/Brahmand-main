@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -9,27 +9,36 @@ import {
   ScrollView,
   TextInput,
   Platform,
-  StatusBar,
   Dimensions,
   Pressable,
 } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
+  useAnimatedScrollHandler,
   withTiming,
   withRepeat,
+  withSequence,
+  interpolate,
+  Extrapolation,
   Easing,
   SharedValue,
 } from 'react-native-reanimated';
+import Svg, { Circle, G, Path } from 'react-native-svg';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter, Stack } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FONTS } from '../../src/constants/theme';
+import { getThoughtOfTheDay } from '../../src/constants/dailyThoughts';
 import { useLibraryStore } from '../../src/store/libraryStore';
 import { useLanguageStore } from '../../src/utils/i18n';
 import { scheduleDailyScriptureNotifications } from '../../src/services/pushNotifications';
+import { gitaSpeechService } from '../../src/services/gita-speech-service';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const SAVED_BOOKS_STORAGE_KEY = 'library:saved_books:v1';
 
 // ── Flowing Forward Arrows Animation (Lightweight, UI-thread worklet) ───────
 const CHEVRONS = [0, 1, 2];
@@ -81,6 +90,36 @@ const FlowingForwardArrows = React.memo(function FlowingForwardArrows() {
   );
 });
 
+// ── Subtle Sacred Mandala Watermark ─────────────────────────────────────────
+const MANDALA_ANGLES = Array.from({ length: 12 }, (_, i) => i * 30);
+
+const SacredMandalaWatermark = React.memo(function SacredMandalaWatermark() {
+  return (
+    <View style={styles.mandalaBackdrop} pointerEvents="none">
+      <Svg width={280} height={280} viewBox="0 0 280 280">
+        <G stroke="#FFF7EE" strokeOpacity={0.22} fill="none">
+          <Circle cx={140} cy={140} r={126} strokeWidth={1.2} strokeDasharray="4 6" />
+          <Circle cx={140} cy={140} r={104} strokeWidth={1} />
+          <Circle cx={140} cy={140} r={74} strokeWidth={1} strokeDasharray="3 5" />
+          <Circle cx={140} cy={140} r={42} strokeWidth={1.2} />
+          {MANDALA_ANGLES.map((deg) => (
+            <G key={deg} rotation={deg} origin="140, 140">
+              <Path
+                d="M140 36 C152 62, 152 84, 140 104 C128 84, 128 62, 140 36 Z"
+                strokeWidth={1.1}
+              />
+              <Path
+                d="M140 16 C148 28, 148 38, 140 48 C132 38, 132 28, 140 16 Z"
+                strokeWidth={0.9}
+              />
+            </G>
+          ))}
+        </G>
+      </Svg>
+    </View>
+  );
+});
+
 // ── Assets ────────────────────────────────────────────────────────────────
 const geetaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_6.webp' };
 const ramcharitmanasCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_1.webp' };
@@ -89,59 +128,282 @@ const mahabharataCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/feature
 const rigvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_2.webp' };
 const ramayanCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_5.webp' };
 const yajurvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' };
-const heroImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_banner_new.webp' };
 const diyaImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_diya_new.webp' };
 
 // ── Constants ─────────────────────────────────────────────────────────────
-const CARD_W = 192; // ~240px Figma scaled
-const CARD_COVER_H = 300;
+const CARD_W = 192;
+const CARD_GAP = 16;
+const CARD_STEP = CARD_W + CARD_GAP;
+const CARD_COVER_H = 292;
 const H_PADDING = 22;
 const ORANGE = '#FF6B00';
 const DARK = '#1B1C1C';
 const BROWN = '#5A4136';
 
+type BookCategory = 'all' | 'epics' | 'vedic' | 'saved';
+
+interface LibraryBookItem {
+  id: string;
+  title: string;
+  titleHi: string;
+  subtitle: string;
+  cover: { uri: string };
+  route: string;
+  category: 'epics' | 'vedic';
+  hasTranslations: boolean;
+  keywords: string;
+}
+
 // ── Book data ─────────────────────────────────────────────────────────────
-const BOOKS = [
-  { id: 'bhagvad-geeta', title: 'Bhagavad Gita', subtitle: 'THE SONG OF GOD', cover: geetaCover, route: '/library/bhagavad-gita-3d', progress: 0.0 },
-  { id: 'mahabharata', title: 'Mahabharata', subtitle: 'THE GREAT EPIC', cover: mahabharataCover, route: '/library/mahabharata', progress: 0.25 },
-  { id: 'ramayan', title: 'Ramayan', subtitle: 'VALMIKI RAMAYAN', cover: ramayanCover, route: '/library/ramayan', progress: 0.60 },
-  { id: 'ramcharitmanas', title: 'Ramcharitmanas', subtitle: 'TULSIDAS', cover: ramcharitmanasCover, route: '/library/ramcharitmanas', progress: 0.20 },
-  { id: 'upanishads', title: 'Upanishads', subtitle: 'VEDIC TEXTS', cover: { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_7.webp' }, route: '/library/upanishads', progress: 0.30 },
-  { id: 'rigveda', title: 'Rigveda', subtitle: 'RIGVEDA SAMHITA', cover: rigvedaCover, route: '/library/rigveda', progress: 0.15 },
-  { id: 'yajurveda', title: 'Yajurveda', subtitle: 'YAJURVEDA', cover: yajurvedaCover, route: '/library/yajurveda', progress: 0.50 },
-  { id: 'atharvaved', title: 'Atharvaved', subtitle: 'THE ATHARVA VEDA', cover: atharvavedCover, route: '/library/atharvaved', progress: 0.45 },
+const BOOKS: LibraryBookItem[] = [
+  {
+    id: 'bhagvad-geeta',
+    title: 'Bhagavad Gita',
+    titleHi: 'श्रीमद्भगवद्गीता',
+    subtitle: 'THE SONG OF GOD',
+    cover: geetaCover,
+    route: '/library/bhagavad-gita-3d',
+    category: 'epics',
+    hasTranslations: true,
+    keywords: 'gita geeta krishna arjuna karma bhakti अध्याय',
+  },
+  {
+    id: 'mahabharata',
+    title: 'Mahabharata',
+    titleHi: 'महाभारत',
+    subtitle: 'THE GREAT EPIC',
+    cover: mahabharataCover,
+    route: '/library/mahabharata',
+    category: 'epics',
+    hasTranslations: true,
+    keywords: 'mahabharat mahabharata parva pandava vyasa पर्व',
+  },
+  {
+    id: 'ramayan',
+    title: 'Ramayan',
+    titleHi: 'वाल्मीकि रामायण',
+    subtitle: 'VALMIKI RAMAYAN',
+    cover: ramayanCover,
+    route: '/library/ramayan',
+    category: 'epics',
+    hasTranslations: true,
+    keywords: 'ramayan ramayana valmiki rama sita hanuman kaanda रामायण',
+  },
+  {
+    id: 'ramcharitmanas',
+    title: 'Ramcharitmanas',
+    titleHi: 'श्रीरामचरितमानस',
+    subtitle: 'TULSIDAS',
+    cover: ramcharitmanasCover,
+    route: '/library/ramcharitmanas',
+    category: 'epics',
+    hasTranslations: true,
+    keywords: 'ramcharitmanas tulsidas chaupai doha sundarkand रामचरितमानस चौपाई',
+  },
+  {
+    id: 'upanishads',
+    title: 'Upanishads',
+    titleHi: 'उपनिषद',
+    subtitle: 'VEDIC TEXTS',
+    cover: { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_7.webp' },
+    route: '/library/upanishads',
+    category: 'vedic',
+    hasTranslations: true,
+    keywords: 'upanishad vedanta brahman mantra उपनिषद',
+  },
+  {
+    id: 'rigveda',
+    title: 'Rigveda',
+    titleHi: 'ऋग्वेद',
+    subtitle: 'RIGVEDA SAMHITA',
+    cover: rigvedaCover,
+    route: '/library/rigveda',
+    category: 'vedic',
+    hasTranslations: true,
+    keywords: 'rigveda rig veda mandala sukta ऋग्वेद वेद',
+  },
+  {
+    id: 'yajurveda',
+    title: 'Yajurveda',
+    titleHi: 'यजुर्वेद',
+    subtitle: 'YAJURVEDA',
+    cover: yajurvedaCover,
+    route: '/library/yajurveda',
+    category: 'vedic',
+    hasTranslations: false,
+    keywords: 'yajurveda yajur veda samhita यजुर्वेद वेद',
+  },
+  {
+    id: 'atharvaved',
+    title: 'Atharvaved',
+    titleHi: 'अथर्ववेद',
+    subtitle: 'THE ATHARVA VEDA',
+    cover: atharvavedCover,
+    route: '/library/atharvaved',
+    category: 'vedic',
+    hasTranslations: false,
+    keywords: 'atharvaved atharvaveda veda अथर्ववेद वेद',
+  },
 ];
 
 const BOOK_COVERS: Record<string, any> = {
-  'atharvaved': atharvavedCover,
-  'mahabharata': mahabharataCover,
-  'ramayan': ramayanCover,
-  'upanishads': geetaCover,
-  'rigveda': rigvedaCover,
-  'yajurveda': yajurvedaCover,
-  'ramcharitmanas': ramcharitmanasCover,
+  atharvaved: atharvavedCover,
+  mahabharata: mahabharataCover,
+  ramayan: ramayanCover,
+  upanishads: { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_7.webp' },
+  rigveda: rigvedaCover,
+  yajurveda: yajurvedaCover,
+  ramcharitmanas: ramcharitmanasCover,
   'bhagvad-geeta': geetaCover,
-  'gita': geetaCover,
+  gita: geetaCover,
 };
+
+// ── 3D Parallax Book Card ───────────────────────────────────────────────────
+const ParallaxBookCard = React.memo(function ParallaxBookCard({
+  book,
+  index,
+  scrollX,
+  progressPercent,
+  isSaved,
+  isHindi,
+  onPress,
+  onToggleSave,
+}: {
+  book: LibraryBookItem;
+  index: number;
+  scrollX: SharedValue<number>;
+  progressPercent: number;
+  isSaved: boolean;
+  isHindi: boolean;
+  onPress: () => void;
+  onToggleSave: () => void;
+}) {
+  const animStyle = useAnimatedStyle(() => {
+    'worklet';
+    const inputRange = [
+      (index - 1) * CARD_STEP,
+      index * CARD_STEP,
+      (index + 1) * CARD_STEP,
+    ];
+    const scale = interpolate(
+      scrollX.value,
+      inputRange,
+      [0.94, 1.03, 0.94],
+      Extrapolation.CLAMP
+    );
+    const translateY = interpolate(
+      scrollX.value,
+      inputRange,
+      [8, 0, 8],
+      Extrapolation.CLAMP
+    );
+    return {
+      transform: [{ scale }, { translateY }],
+    };
+  });
+
+  const clampedProgress = Math.min(Math.max(progressPercent, 0), 100);
+
+  return (
+    <Animated.View style={[styles.bookCard, animStyle]}>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.92}>
+        <View style={styles.coverBox}>
+          <Image source={book.cover} style={styles.coverImg} resizeMode="cover" />
+
+          {/* Subtle 3D Book Spine Shadow & Edge Highlight */}
+          <LinearGradient
+            colors={['rgba(0,0,0,0.42)', 'rgba(255,255,255,0.16)', 'rgba(0,0,0,0)']}
+            locations={[0, 0.35, 1]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.bookSpineShadow}
+            pointerEvents="none"
+          />
+
+          {/* Bottom Scrim for Contrast */}
+          <LinearGradient
+            colors={['transparent', 'rgba(18, 10, 4, 0.55)']}
+            style={styles.coverBottomScrim}
+            pointerEvents="none"
+          />
+
+          {/* Top-left Language / Audio Badge */}
+          <View style={styles.langPillBadge}>
+            <Ionicons
+              name={book.hasTranslations ? 'volume-high' : 'book-outline'}
+              size={10}
+              color="#FFF6E9"
+              style={{ marginRight: 4 }}
+            />
+            <Text style={styles.langPillText}>
+              {book.hasTranslations ? 'HI · EN' : (isHindi ? 'मूल पाठ' : 'Sanskrit')}
+            </Text>
+          </View>
+
+          {/* Heart / Favourite */}
+          <TouchableOpacity
+            style={styles.heartBtn}
+            onPress={onToggleSave}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={isSaved ? 'heart' : 'heart-outline'}
+              size={15}
+              color={isSaved ? ORANGE : '#FFF'}
+            />
+          </TouchableOpacity>
+
+          {/* Real Reading Progress Bar at Bottom of Cover */}
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${clampedProgress}%` }]} />
+          </View>
+        </View>
+
+        {/* Book info */}
+        <View style={styles.bookMeta}>
+          <Text style={styles.bookName} numberOfLines={1}>
+            {isHindi ? book.titleHi : book.title}
+          </Text>
+          <Text style={styles.bookSub} numberOfLines={1}>
+            {clampedProgress > 0
+              ? `${Math.round(clampedProgress)}% ${isHindi ? 'पूर्ण' : 'read'}`
+              : book.subtitle}
+          </Text>
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+});
 
 // ─────────────────────────────────────────────────────────────────────────
 function LibraryPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const language = useLanguageStore((state) => state.language);
+  const isHindi = language === 'hi';
+
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<BookCategory>('all');
+  const [showFilters, setShowFilters] = useState(true);
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [showCursorCircle, setShowCursorCircle] = useState(false);
   const [cursorX, setCursorX] = useState(0);
+
+  const [isSpotlightSpeaking, setIsSpotlightSpeaking] = useState(false);
+
   const lastTapRef = useRef(0);
+  const scrollX = useSharedValue(0);
+  const diyaGlow = useSharedValue(0);
+
   const progresses = useLibraryStore(s => s.progresses);
   const observedProgress = useMemo(() => {
     const books = Object.values(progresses || {});
     return books.sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
   }, [progresses]);
+
   const recentBooks = useMemo(() => {
-    let recent = (observedProgress || []).map((p: any) => {
+    const recent = (observedProgress || []).map((p: any) => {
       const bookId = p.bookId || p.id;
       return {
         id: bookId === 'gita' ? 'bhagvad-geeta' : bookId,
@@ -154,7 +416,7 @@ function LibraryPage() {
       };
     });
 
-    recent = recent.sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
+    recent.sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
     const seenIds = new Set<string>();
     return recent.filter(b => {
       if (seenIds.has(b.id)) return false;
@@ -163,23 +425,74 @@ function LibraryPage() {
     });
   }, [observedProgress]);
 
+  const progressByBookId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of recentBooks) {
+      map[item.id] = Number(item.progressPercent) || 0;
+    }
+    return map;
+  }, [recentBooks]);
+
+  // Load persisted favorite books
+  useEffect(() => {
+    AsyncStorage.getItem(SAVED_BOOKS_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setSaved(new Set(parsed.filter((x) => typeof x === 'string')));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Gentle breathing Diya halo animation
+  useEffect(() => {
+    diyaGlow.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 1800, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      true
+    );
+  }, [diyaGlow]);
+
+  const diyaHaloStyle = useAnimatedStyle(() => {
+    const scale = interpolate(diyaGlow.value, [0, 1], [1, 1.18]);
+    const opacity = interpolate(diyaGlow.value, [0, 1], [0.22, 0.48]);
+    return {
+      transform: [{ scale }],
+      opacity,
+    };
+  });
+
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
 
   useEffect(() => {
-    scheduleDailyScriptureNotifications().catch(err => {
+    scheduleDailyScriptureNotifications(language).catch(err => {
       console.warn('[Library] Failed to schedule daily scripture reading notifications:', err);
     });
+  }, [language]);
+
+  // Stop spotlight audio on unmount
+  useEffect(() => {
+    return () => {
+      gitaSpeechService.stop().catch(() => {});
+    };
   }, []);
 
-  const toggle = (id: string) =>
+  const toggleSaveBook = useCallback((id: string) => {
     setSaved(prev => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
+      AsyncStorage.setItem(SAVED_BOOKS_STORAGE_KEY, JSON.stringify(Array.from(next))).catch(() => {});
       return next;
     });
+  }, []);
 
   const handleSearchPress = () => {
     const now = Date.now();
@@ -196,14 +509,59 @@ function LibraryPage() {
     const textBeforeCursor = query.substring(0, start);
     const charWidth = 8.5;
     const xOffset = 28;
-    setCursorX(Math.min(xOffset + textBeforeCursor.length * charWidth, Dimensions.get('window').width - 80));
+    setCursorX(Math.min(xOffset + textBeforeCursor.length * charWidth, SCREEN_WIDTH - 80));
   };
 
   const books = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
-    if (!q) return BOOKS;
-    return BOOKS.filter(b => b.title.toLowerCase().includes(q));
-  }, [debouncedQuery]);
+    return BOOKS.filter((b) => {
+      if (activeCategory === 'epics' && b.category !== 'epics') return false;
+      if (activeCategory === 'vedic' && b.category !== 'vedic') return false;
+      if (activeCategory === 'saved' && !saved.has(b.id)) return false;
+      if (!q) return true;
+      return (
+        b.title.toLowerCase().includes(q) ||
+        b.titleHi.toLowerCase().includes(q) ||
+        b.subtitle.toLowerCase().includes(q) ||
+        b.keywords.toLowerCase().includes(q)
+      );
+    });
+  }, [debouncedQuery, activeCategory, saved]);
+
+  const activeVerse = useMemo(() => getThoughtOfTheDay(), []);
+
+  const handleToggleSpotlightAudio = useCallback(async () => {
+    if (isSpotlightSpeaking) {
+      await gitaSpeechService.stop();
+      setIsSpotlightSpeaking(false);
+      return;
+    }
+    setIsSpotlightSpeaking(true);
+    await gitaSpeechService.speak({
+      text: activeVerse.original,
+      secondaryText: isHindi ? `भावार्थ: ${activeVerse.hindi}` : `Meaning: ${activeVerse.english}`,
+      type: 'sanskrit',
+      rate: 0.85,
+      voiceGender: 'female',
+      onStart: () => setIsSpotlightSpeaking(true),
+      onDone: () => setIsSpotlightSpeaking(false),
+      onStopped: () => setIsSpotlightSpeaking(false),
+      onError: () => setIsSpotlightSpeaking(false),
+    });
+  }, [isSpotlightSpeaking, activeVerse, isHindi]);
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollX.value = event.contentOffset.x;
+    },
+  });
+
+  const CATEGORIES: { key: BookCategory; labelHi: string; labelEn: string }[] = [
+    { key: 'all', labelHi: 'सभी ग्रंथ', labelEn: 'All' },
+    { key: 'epics', labelHi: 'महाकाव्य व गीता', labelEn: 'Epics & Gita' },
+    { key: 'vedic', labelHi: 'वेद व उपनिषद', labelEn: 'Vedas & Upanishads' },
+    { key: 'saved', labelHi: `पसंदीदा${saved.size > 0 ? ` (${saved.size})` : ''}`, labelEn: `Saved${saved.size > 0 ? ` (${saved.size})` : ''}` },
+  ];
 
   return (
     <View style={{ flex: 1, backgroundColor: '#FF8D57' }}>
@@ -211,9 +569,12 @@ function LibraryPage() {
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
         <LinearGradient
           colors={['#FF8D57', '#EA9B76', '#FFEEE5']}
-          locations={[0, 0.0913, 0.25]}
+          locations={[0, 0.12, 0.34]}
           style={styles.screen}
         >
+          {/* Sacred Mandala Watermark behind top fold */}
+          <SacredMandalaWatermark />
+
           {/* ── Header ── */}
           <View style={[styles.header, { paddingTop: 6 }]}>
             <TouchableOpacity
@@ -223,108 +584,208 @@ function LibraryPage() {
             >
               <Ionicons name="chevron-back" size={28} color={DARK} />
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>
-              {language === 'hi' ? 'ब्रह्मांड पुस्तकालय' : 'Brahmand Library'}
-            </Text>
-            <View style={{ width: 40 }} />
-          </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 56 + insets.bottom }}
-      >
-        {/* ── Search Bar ── */}
-        <View style={styles.searchWrapper}>
-          <Pressable
-            onPress={handleSearchPress}
-            android_ripple={{ color: 'rgba(255, 107, 0, 0.15)', borderless: false }}
-            style={({ pressed }) => [
-              styles.searchBar,
-              pressed && Platform.OS === 'ios' && { opacity: 0.92, transform: [{ scale: 0.98 }] }
-            ]}
-          >
-            <Ionicons name="search-outline" size={19} color="#9E8878" style={{ marginRight: 10 }} />
-            {/* 🧡 Engagement: Reframed transactional search placeholder to devotional scripture discovery */}
-            {/* Lever: Reframing (Utility -> Devotion) */}
-            {/* Why: "वेद, गीता या धर्म शास्त्र खोजें..." invites spiritual exploration rather than keyword searching. */}
-            {/* UI: Text-only change, zero new components. */}
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              onSelectionChange={handleSelectionChange}
-              placeholder={
-                language === 'hi'
-                  ? 'वेद, गीता या धर्म शास्त्र खोजें... ✨'
-                  : 'Discover Gita, Vedas, or divine scriptures... ✨'
-              }
-              placeholderTextColor="#A09090"
-              style={styles.searchInput}
-            />
-            <TouchableOpacity style={styles.filterBtn}>
-              <MaterialCommunityIcons name="tune-vertical" size={20} color="#8A7060" />
+            <View style={{ alignItems: 'center' }}>
+              <Text style={styles.headerTitle}>
+                {isHindi ? 'ब्रह्मांड पुस्तकालय' : 'Brahmand Library'}
+              </Text>
+              <Text style={styles.headerSub}>
+                {isHindi ? 'सनातन ज्ञान एवं स्वाध्याय' : 'Sanatan Wisdom & Swadhyaya'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.headerActionBtn}
+              onPress={() => router.push('/library/featured' as any)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="grid-outline" size={20} color={DARK} />
             </TouchableOpacity>
-          </Pressable>
-          {showCursorCircle && (
-            <View style={[styles.cursorCircleContainer, { left: cursorX }]}>
-              <View style={styles.cursorCircle} />
-            </View>
-          )}
-        </View>
-
-        {/* ── Quote Section (Moved to Top) ── */}
-        <View style={styles.quoteWrapper}>
-          <View style={styles.quoteCard}>
-            {/* Opening quotation mark icon (orange) */}
-            <View style={[styles.quoteIcon, { width: 25.5, height: 18, justifyContent: 'center', alignItems: 'center', overflow: 'visible' }]}>
-              <MaterialCommunityIcons
-                name="format-quote-close"
-                size={34}
-                color={ORANGE}
-                style={{ marginTop: -12 }} // Adjust icon to perfectly fit the 18px height visually
-              />
-            </View>
-            {/* 🧡 Engagement: Reframed generic motivational quote to Sanatan Swadhyaya (स्वाध्याय) wisdom */}
-            {/* Lever: Reframing + Cultivating Sanskara (Self-study habit) */}
-            {/* Why: Reminding users that scriptures guide life and purify the mind deepens emotional connection to reading. */}
-            {/* UI: Text-only change, zero new components. */}
-            <Text style={styles.quoteText}>
-              {language === 'hi'
-                ? '"शास्त्र केवल ग्रंथ नहीं, जीवन की दिशा हैं।\nस्वाध्याय से ही मन शांत और चित्त शुद्ध होता है।"'
-                : '"Scriptures are not merely books, but life guides.\nThrough Swadhyaya, the mind attains true peace."'}
-            </Text>
-
-            {/* Diya circular avatar */}
-            <View style={styles.diyaContainer}>
-              <View style={styles.diyaRing}>
-                <Image source={diyaImage} style={styles.diyaImg} resizeMode="cover" />
-              </View>
-              {/* Orange Sparkle badge */}
-              <View style={styles.diyaBadge}>
-                <Ionicons name="sparkles" size={14} color="#FFF" />
-              </View>
-            </View>
           </View>
-        </View>
 
-        {/* ── Dynamic Continue Reading (All Books) ── */}
-        {recentBooks.length > 0 && (
-              <View style={[styles.sectionWrapper, { marginTop: 16 }]}>
-                {/* 🧡 Engagement: Reframed transactional reading section title to devotional Swadhyaya (स्वाध्याय)
-                    Lever: Reframing (Transactional -> Devotional)
-                    Why: "पठन जारी रखें" directly connects with language preferences while keeping UI light. */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 56 + insets.bottom }}
+          >
+            {/* ── Search Bar ── */}
+            <View style={styles.searchWrapper}>
+              <Pressable
+                onPress={handleSearchPress}
+                android_ripple={{ color: 'rgba(255, 107, 0, 0.15)', borderless: false }}
+                style={({ pressed }) => [
+                  styles.searchBar,
+                  pressed && Platform.OS === 'ios' && { opacity: 0.92, transform: [{ scale: 0.98 }] },
+                ]}
+              >
+                <Ionicons name="search-outline" size={19} color="#9E8878" style={{ marginRight: 10 }} />
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  onSelectionChange={handleSelectionChange}
+                  placeholder={
+                    isHindi
+                      ? 'गीता, मानस, रामायण या वेद खोजें...'
+                      : 'Search Gita, Ramayan, Vedas...'
+                  }
+                  placeholderTextColor="#A09090"
+                  style={styles.searchInput}
+                />
+                {query.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() => setQuery('')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{ marginRight: 8 }}
+                  >
+                    <Ionicons name="close-circle" size={18} color="#B8A89A" />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.filterBtn}
+                  onPress={() => setShowFilters((prev) => !prev)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <MaterialCommunityIcons
+                    name="tune-vertical"
+                    size={20}
+                    color={activeCategory !== 'all' || showFilters ? ORANGE : '#8A7060'}
+                  />
+                  {activeCategory !== 'all' && <View style={styles.filterActiveDot} />}
+                </TouchableOpacity>
+              </Pressable>
+              {showCursorCircle && (
+                <View style={[styles.cursorCircleContainer, { left: cursorX }]}>
+                  <View style={styles.cursorCircle} />
+                </View>
+              )}
+            </View>
+
+            {/* ── Category Filter Pills ── */}
+            {showFilters && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryRow}
+              >
+                {CATEGORIES.map((cat) => {
+                  const isActive = activeCategory === cat.key;
+                  return (
+                    <TouchableOpacity
+                      key={cat.key}
+                      style={[styles.categoryChip, isActive && styles.categoryChipActive]}
+                      onPress={() => {
+                        setActiveCategory(cat.key);
+                        scrollX.value = 0;
+                      }}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={[styles.categoryChipText, isActive && styles.categoryChipTextActive]}>
+                        {isHindi ? cat.labelHi : cat.labelEn}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {/* ── Thought of the Day Spotlight Card ── */}
+            <View style={styles.quoteWrapper}>
+              <LinearGradient
+                colors={['#FFFDF9', '#FFF6EA']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.quoteCard}
+              >
+                <View style={styles.spotlightTopRow}>
+                  <View style={styles.spotlightHeaderRule} />
+                  <View style={styles.spotlightBadge}>
+                    <Text style={styles.spotlightBadgeText}>
+                      {isHindi ? 'आज का पावन विचार' : 'THOUGHT OF THE DAY'}
+                    </Text>
+                  </View>
+                  <View style={styles.spotlightHeaderRule} />
+                </View>
+
+                <View style={styles.spotlightVerseBox}>
+                  <Text style={styles.spotlightOriginal}>{activeVerse.original}</Text>
+                </View>
+
+                <View style={styles.spotlightDividerRow}>
+                  <View style={styles.spotlightDividerLine} />
+                  <View style={styles.spotlightDividerDiamond} />
+                  <View style={styles.spotlightDividerLine} />
+                </View>
+
+                <Text style={styles.spotlightMeaning}>
+                  {isHindi ? activeVerse.hindi : activeVerse.english}
+                </Text>
+
+                {/* Diya + Actions Footer */}
+                <View style={styles.spotlightFooter}>
+                  <View style={styles.diyaRow}>
+                    <View style={styles.diyaContainer}>
+                      <Animated.View style={[styles.diyaHalo, diyaHaloStyle]} />
+                      <View style={styles.diyaRing}>
+                        <Image source={diyaImage} style={styles.diyaImg} resizeMode="cover" />
+                      </View>
+                    </View>
+                    <View style={styles.spotlightMetaCol}>
+                      <Text style={styles.spotlightBookName} numberOfLines={1}>
+                        {isHindi ? activeVerse.bookTitleHi : activeVerse.bookTitleEn}
+                      </Text>
+                      <Text style={styles.spotlightRef} numberOfLines={1}>
+                        {isHindi ? activeVerse.refHi : activeVerse.refEn}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.spotlightActions}>
+                    <TouchableOpacity
+                      style={[styles.spotlightListenBtn, isSpotlightSpeaking && styles.spotlightListenBtnActive]}
+                      onPress={handleToggleSpotlightAudio}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons
+                        name={isSpotlightSpeaking ? 'stop' : 'volume-high'}
+                        size={15}
+                        color={isSpotlightSpeaking ? '#FFFFFF' : ORANGE}
+                      />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.spotlightReadBtn}
+                      onPress={() => router.push(activeVerse.route as any)}
+                      activeOpacity={0.88}
+                    >
+                      <Text style={styles.spotlightReadText}>
+                        {isHindi ? 'पढ़ें' : 'Read'}
+                      </Text>
+                      <Ionicons name="arrow-forward" size={13} color="#FFFFFF" style={{ marginLeft: 4 }} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </LinearGradient>
+            </View>
+
+            {/* ── Dynamic Continue Reading (All Books) ── */}
+            {recentBooks.length > 0 && (
+              <View style={[styles.sectionWrapper, { marginTop: 8 }]}>
                 <View style={styles.sectionHead}>
                   <View style={styles.headLeft}>
                     <View style={styles.accentBar} />
                     <Text style={styles.sectionTitle}>
-                      {language === 'hi' ? '📖 पठन जारी रखें' : '📖 Continue Reading'}
+                      {isHindi ? 'पठन जारी रखें' : 'Continue Reading'}
                     </Text>
                   </View>
                 </View>
-                
+
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: H_PADDING, gap: 16 }}>
                   {recentBooks.map((book, index) => {
-                    const timeAgo = Math.round((Date.now() - book.lastOpenedTime) / 60000);
-                    const timeString = timeAgo < 60 ? `${timeAgo}m ago` : timeAgo < 1440 ? `${Math.floor(timeAgo/60)}h ago` : `${Math.floor(timeAgo/1440)}d ago`;
+                    const timeAgo = Math.max(0, Math.round((Date.now() - book.lastOpenedTime) / 60000));
+                    const timeString =
+                      timeAgo < 1
+                        ? (isHindi ? 'अभी' : 'Just now')
+                        : timeAgo < 60
+                        ? `${timeAgo}m ago`
+                        : timeAgo < 1440
+                        ? `${Math.floor(timeAgo / 60)}h ago`
+                        : `${Math.floor(timeAgo / 1440)}d ago`;
                     const bookMeta = BOOKS.find(b => b.id === book.id);
                     const targetRoute = bookMeta ? bookMeta.route : `/library/${book.id}`;
                     return (
@@ -334,20 +795,21 @@ function LibraryPage() {
                         onPress={() => router.push(targetRoute as any)}
                         activeOpacity={0.9}
                       >
-                        <Image source={BOOK_COVERS[book.id] || BOOK_COVERS['upanishads']} style={styles.gitaProgressImg} resizeMode="cover" />
+                        <Image source={BOOK_COVERS[book.id] || BOOK_COVERS.upanishads} style={styles.gitaProgressImg} resizeMode="cover" />
                         <View style={styles.gitaProgressContent}>
-                          <Text style={styles.gitaProgressTitle}>{bookMeta?.title || book.id}</Text>
-                          <Text style={styles.gitaProgressSub}>{book.chapterName} • Page {book.lastReadPage}</Text>
-                          
+                          <Text style={styles.gitaProgressTitle} numberOfLines={1}>
+                            {isHindi ? (bookMeta?.titleHi || book.id) : (bookMeta?.title || book.id)}
+                          </Text>
+                          <Text style={styles.gitaProgressSub} numberOfLines={1}>
+                            {book.chapterName} • {isHindi ? `पृष्ठ ${book.lastReadPage}` : `Page ${book.lastReadPage}`}
+                          </Text>
+
                           <View style={styles.gitaProgressBarContainer}>
                             <View style={[styles.gitaProgressBarFill, { width: `${Math.max(book.progressPercent, 5)}%` }]} />
                           </View>
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            {/* 🧡 Engagement: Reframed transactional "% Completed" to devotional "% स्वाध्याय पूर्ण"
-                                Lever: Reframing + Cultivating Sanskara (Self-study habit)
-                                Why: "स्वाध्याय" frame encourages sacred daily reading habit over task completion. */}
                             <Text style={styles.gitaProgressText}>
-                              {language === 'hi'
+                              {isHindi
                                 ? `${Math.round(book.progressPercent)}% स्वाध्याय पूर्ण`
                                 : `${Math.round(book.progressPercent)}% Studied`}
                             </Text>
@@ -360,80 +822,73 @@ function LibraryPage() {
                   })}
                 </ScrollView>
               </View>
-        )}
+            )}
 
-        {/* ── Featured Collection ── */}
-        <View style={styles.sectionWrapper}>
-          {/* Section header */}
-          <View style={styles.sectionHead}>
-            <View style={styles.headLeft}>
-              <View style={styles.accentBar} />
-              {/* 🧡 Engagement: Reframed static "Featured Collection" to devotional "✨ पवित्र ग्रंथ संग्रह"
-                  Lever: Reframing (Transactional -> Devotional) + Mother Tongue
-                  Why: "पवित्र ग्रंथ संग्रह" honors the sacred nature of scriptures, making discovery feel spiritual rather than a catalog. */}
-              <Text style={styles.sectionTitle}>
-                {language === 'hi' ? '✨ पवित्र ग्रंथ संग्रह' : 'Featured Collection'}
-              </Text>
-            </View>
-            <TouchableOpacity onPress={() => router.push('/library/featured' as any)}>
-              <Text style={styles.viewAll}>
-                {language === 'hi' ? 'सभी देखें ›' : 'View All ›'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+            {/* ── Featured Collection (3D Parallax Book Shelf) ── */}
+            <View style={styles.sectionWrapper}>
+              <View style={styles.sectionHead}>
+                <View style={styles.headLeft}>
+                  <View style={styles.accentBar} />
+                  <Text style={styles.sectionTitle}>
+                    {isHindi ? 'पवित्र ग्रंथ संग्रह' : 'Featured Collection'}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => router.push('/library/featured' as any)}>
+                  <Text style={styles.viewAll}>
+                    {isHindi ? 'सभी देखें ›' : 'View All ›'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-          {/* Horizontal book scroll */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.booksRow}
-            snapToInterval={CARD_W + 16}
-            decelerationRate="fast"
-          >
-            {books.map(book => (
-              <TouchableOpacity
-                key={book.id}
-                style={styles.bookCard}
-                onPress={() => router.push(book.route as any)}
-                activeOpacity={0.92}
-              >
-                {/* Cover image */}
-                <View style={styles.coverBox}>
-                  <Image source={book.cover} style={styles.coverImg} resizeMode="cover" />
-
-                  {/* Progress bar at bottom of cover */}
-                  <View style={styles.progressTrack}>
-                    <View style={[styles.progressFill, { width: `${book.progress * 100}%` }]} />
-                  </View>
-
-                  {/* Heart / favourite */}
-                  <TouchableOpacity
-                    style={styles.heartBtn}
-                    onPress={() => toggle(book.id)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Ionicons
-                      name={saved.has(book.id) ? 'heart' : 'heart-outline'}
-                      size={15}
-                      color={saved.has(book.id) ? ORANGE : '#FFF'}
+              {books.length === 0 ? (
+                <View style={styles.emptyShelfCard}>
+                  <Ionicons name="book-outline" size={32} color="#B89B84" />
+                  <Text style={styles.emptyShelfText}>
+                    {activeCategory === 'saved'
+                      ? (isHindi ? 'अभी कोई ग्रंथ पसंदीदा में नहीं सहेजा गया है।' : 'No saved scriptures yet. Tap the heart on any book.')
+                      : (isHindi ? 'कोई मेल खाने वाला ग्रंथ नहीं मिला।' : 'No matching scriptures found.')}
+                  </Text>
+                  {activeCategory !== 'all' && (
+                    <TouchableOpacity
+                      style={styles.emptyShelfResetBtn}
+                      onPress={() => {
+                        setActiveCategory('all');
+                        setQuery('');
+                      }}
+                    >
+                      <Text style={styles.emptyShelfResetText}>
+                        {isHindi ? 'सभी ग्रंथ दिखाएँ' : 'Show All Books'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : (
+                <Animated.ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.booksRow}
+                  snapToInterval={CARD_STEP}
+                  decelerationRate="fast"
+                  onScroll={scrollHandler}
+                  scrollEventThrottle={16}
+                >
+                  {books.map((book, index) => (
+                    <ParallaxBookCard
+                      key={book.id}
+                      book={book}
+                      index={index}
+                      scrollX={scrollX}
+                      progressPercent={progressByBookId[book.id] || 0}
+                      isSaved={saved.has(book.id)}
+                      isHindi={isHindi}
+                      onPress={() => router.push(book.route as any)}
+                      onToggleSave={() => toggleSaveBook(book.id)}
                     />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Book info */}
-                <View style={styles.bookMeta}>
-                  <Text style={styles.bookName} numberOfLines={1}>{book.title}</Text>
-                  <Text style={styles.bookSub} numberOfLines={1}>{book.subtitle}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
+                  ))}
+                </Animated.ScrollView>
+              )}
+            </View>
           </ScrollView>
-
-        </View>
-
-
-
-        </ScrollView>
         </LinearGradient>
       </SafeAreaView>
     </View>
@@ -446,6 +901,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFEEE5',
   },
+  mandalaBackdrop: {
+    position: 'absolute',
+    top: -54,
+    right: -54,
+    opacity: 0.75,
+  },
 
   /* Header */
   header: {
@@ -453,7 +914,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: H_PADDING,
-    paddingBottom: 14,
+    paddingBottom: 12,
   },
   backBtn: {
     width: 40,
@@ -466,37 +927,62 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: DARK,
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    letterSpacing: -0.4,
-    lineHeight: 28,
+    letterSpacing: -0.3,
+    lineHeight: 26,
+  },
+  headerSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6E3213',
+    opacity: 0.85,
+    letterSpacing: 0.3,
+  },
+  headerActionBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
   /* Search */
   searchWrapper: {
     paddingHorizontal: H_PADDING,
-    marginBottom: 20,
+    marginBottom: 12,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
-    height: 56,
-    paddingHorizontal: 18,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 20,
+    height: 52,
+    paddingHorizontal: 16,
+    shadowColor: '#5A4136',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 14.5,
     color: DARK,
     fontFamily: FONTS.medium,
-    lineHeight: 22,
+    lineHeight: 20,
   },
   filterBtn: {
     paddingLeft: 10,
+    position: 'relative',
+  },
+  filterActiveDot: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: ORANGE,
   },
   cursorCircleContainer: {
     position: 'absolute',
@@ -512,75 +998,215 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 107, 0, 0.6)',
   },
 
-  /* Hero card */
-  heroWrapper: {
+  /* Category Filter Pills */
+  categoryRow: {
     paddingHorizontal: H_PADDING,
-    marginBottom: 28,
+    paddingBottom: 14,
+    gap: 8,
   },
-  heroCard: {
-    height: 200,
-    borderRadius: 24,
-    overflow: 'hidden',
-    backgroundColor: '#100C08',
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 25,
-    shadowOffset: { width: 0, height: 20 },
-    elevation: 12,
+  categoryChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(160, 65, 0, 0.14)',
   },
-  heroImg: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    width: '100%',
-    height: '100%',
+  categoryChipActive: {
+    backgroundColor: '#743B27',
+    borderColor: '#743B27',
   },
-  heroContent: {
-    flex: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingVertical: 22,
-  },
-  heroGreeting: {
-    fontSize: 16,
-    color: '#FFDBCC',
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+  categoryChipText: {
+    fontSize: 12.5,
     fontWeight: '600',
-    marginBottom: 8,
-    lineHeight: 24,
+    color: BROWN,
   },
-  heroBody: {
-    fontSize: 13,
-    color: '#FFFFFF',
-    lineHeight: 20,
-    fontFamily: FONTS.medium,
-    opacity: 0.88,
+  categoryChipTextActive: {
+    color: '#FFF8F0',
+    fontWeight: '700',
+  },
+
+  /* Sacred Verse Spotlight Card */
+  quoteWrapper: {
+    paddingHorizontal: H_PADDING,
     marginBottom: 18,
   },
-  continueBtn: {
+  quoteCard: {
+    borderRadius: 24,
+    paddingTop: 18,
+    paddingBottom: 18,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(198, 161, 107, 0.42)',
+    shadowColor: '#743B27',
+    shadowOpacity: 0.11,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
+  },
+  spotlightTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: ORANGE,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 30,
-    alignSelf: 'center',
-    shadowColor: ORANGE,
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    marginBottom: 14,
+    gap: 10,
   },
-  continueTxt: {
-    color: '#FFF',
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: FONTS.bold,
-    letterSpacing: 0.1,
+  spotlightHeaderRule: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(198, 161, 107, 0.38)',
+  },
+  spotlightBadge: {
+    backgroundColor: '#FFF0DF',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 0, 0.2)',
+  },
+  spotlightBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#A04100',
+    letterSpacing: 1.1,
+  },
+  spotlightVerseBox: {
+    backgroundColor: 'rgba(247, 234, 214, 0.42)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(214, 181, 134, 0.28)',
+  },
+  spotlightOriginal: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#6A2E14',
+    textAlign: 'center',
+    lineHeight: 25,
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+  },
+  spotlightDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 12,
+    gap: 8,
+  },
+  spotlightDividerLine: {
+    width: 34,
+    height: 1,
+    backgroundColor: 'rgba(198, 161, 107, 0.55)',
+  },
+  spotlightDividerDiamond: {
+    width: 6,
+    height: 6,
+    backgroundColor: '#C69249',
+    transform: [{ rotate: '45deg' }],
+    borderRadius: 1,
+  },
+  spotlightMeaning: {
+    fontSize: 13.5,
+    color: '#4B3B32',
+    lineHeight: 21,
+    textAlign: 'center',
+    paddingHorizontal: 6,
+    marginBottom: 16,
+  },
+  spotlightFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(227, 212, 188, 0.6)',
+  },
+  diyaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  diyaContainer: {
+    position: 'relative',
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  diyaHalo: {
+    position: 'absolute',
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#FF9A3C',
+  },
+  diyaRing: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: '#FFF',
+    borderWidth: 1.5,
+    borderColor: '#FFD6A5',
+  },
+  diyaImg: {
+    width: '100%',
+    height: '100%',
+  },
+  spotlightMetaCol: {
+    marginLeft: 10,
+    flex: 1,
+  },
+  spotlightBookName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: DARK,
+  },
+  spotlightRef: {
+    fontSize: 11,
+    color: '#8A705C',
+    marginTop: 1,
+  },
+  spotlightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  spotlightListenBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFF1E3',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 0, 0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  spotlightListenBtnActive: {
+    backgroundColor: ORANGE,
+    borderColor: ORANGE,
+  },
+  spotlightReadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: ORANGE,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 16,
+    shadowColor: ORANGE,
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  spotlightReadText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 
+  /* Continue Reading */
   gitaProgressCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -639,14 +1265,14 @@ const styles = StyleSheet.create({
 
   /* Section */
   sectionWrapper: {
-    marginBottom: 28,
+    marginBottom: 26,
   },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: H_PADDING,
-    marginBottom: 18,
+    marginBottom: 16,
   },
   headLeft: {
     flexDirection: 'row',
@@ -660,14 +1286,14 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
     color: DARK,
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     letterSpacing: 0.1,
   },
   viewAll: {
-    fontSize: 15,
+    fontSize: 14.5,
     color: '#A04100',
     fontFamily: FONTS.medium,
   },
@@ -675,12 +1301,13 @@ const styles = StyleSheet.create({
   /* Books row */
   booksRow: {
     paddingLeft: H_PADDING,
-    paddingRight: 10,
-    paddingBottom: 6,
+    paddingRight: H_PADDING,
+    paddingTop: 4,
+    paddingBottom: 8,
   },
   bookCard: {
     width: CARD_W,
-    marginRight: 16,
+    marginRight: CARD_GAP,
   },
   coverBox: {
     width: '100%',
@@ -688,9 +1315,10 @@ const styles = StyleSheet.create({
     position: 'relative',
     borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
+    backgroundColor: '#2A1810',
+    shadowColor: '#4A2410',
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   },
@@ -698,13 +1326,46 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  bookSpineShadow: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 14,
+  },
+  coverBottomScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 52,
+  },
+  langPillBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(28, 15, 8, 0.72)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 214, 165, 0.35)',
+  },
+  langPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#FFF6E9',
+    letterSpacing: 0.3,
+  },
   progressTrack: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
     height: 4,
-    backgroundColor: 'rgba(160,65,0,0.20)',
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   progressFill: {
     height: '100%',
@@ -713,153 +1374,68 @@ const styles = StyleSheet.create({
   },
   heartBtn: {
     position: 'absolute',
-    top: 12,
-    right: 12,
+    top: 10,
+    right: 10,
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   bookMeta: {
     paddingHorizontal: 4,
-    paddingTop: 14,
-    paddingBottom: 14,
+    paddingTop: 12,
+    paddingBottom: 6,
     backgroundColor: 'transparent',
     alignItems: 'center',
   },
   bookName: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 15.5,
+    fontWeight: '700',
     color: DARK,
     fontFamily: FONTS.medium,
-    marginBottom: 4,
+    marginBottom: 2,
     lineHeight: 22,
     textAlign: 'center',
   },
   bookSub: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: BROWN,
     fontFamily: FONTS.medium,
-    letterSpacing: 0.2,
-    lineHeight: 18,
+    letterSpacing: 0.3,
+    lineHeight: 16,
     textAlign: 'center',
   },
 
-  /* Quote */
-  quoteWrapper: {
-    paddingHorizontal: H_PADDING,
-    marginBottom: 16,
-  },
-  quoteCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    paddingTop: 24,
-    paddingBottom: 28,
-    paddingHorizontal: 28,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 15,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 4,
-  },
-  quoteIcon: {
-    marginBottom: 8,
-  },
-  quoteText: {
-    fontSize: 15,
-    color: '#4A4A4A',
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    fontStyle: 'italic',
-    fontWeight: '400',
-    lineHeight: 24,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  diyaContainer: {
-    position: 'relative',
-    width: 76,
-    height: 76,
-    marginTop: 4,
-  },
-  diyaRing: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.10,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-    backgroundColor: '#FFF',
-  },
-  diyaImg: {
-    width: '100%',
-    height: '100%',
-  },
-  diyaBadge: {
-    position: 'absolute',
-    bottom: -4,
-    right: -4,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: ORANGE,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#FFF',
-  },
-  book3dWrapper: {
-    paddingHorizontal: H_PADDING,
-    marginBottom: 20,
-    alignItems: 'center',
-  },
-  book3dBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: BROWN,
-    paddingVertical: 14,
-    paddingHorizontal: 28,
-    borderRadius: 30,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  book3dBtnTxt: {
-    color: '#FFF',
-    fontSize: 15,
-    fontFamily: FONTS.bold,
-    fontWeight: '600',
-  },
-  jathaBtnWrapper: {
-    paddingHorizontal: H_PADDING,
-    marginTop: 14,
-  },
-  jathaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: ORANGE,
-    borderRadius: 14,
-    paddingVertical: 12,
+  /* Empty Shelf State */
+  emptyShelfCard: {
+    marginHorizontal: H_PADDING,
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    borderRadius: 20,
+    paddingVertical: 32,
     paddingHorizontal: 20,
-    shadowColor: ORANGE,
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(198, 161, 107, 0.3)',
   },
-  jathaBtnText: {
+  emptyShelfText: {
+    fontSize: 13.5,
+    color: BROWN,
+    textAlign: 'center',
+    marginTop: 10,
+    marginBottom: 12,
+  },
+  emptyShelfResetBtn: {
+    backgroundColor: ORANGE,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 14,
+  },
+  emptyShelfResetText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 12.5,
     fontWeight: '700',
-    fontFamily: FONTS.bold,
   },
 });
 

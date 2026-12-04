@@ -9,65 +9,131 @@ const PREFETCH_AHEAD = 1;
 
 const HINDI_KEYS = [
   'swami tejomayananda', 'Swami Tejomayananda',
+  'hindi', 'Hindi',
   'swami ramsukhdas', 'Swami Ramsukhdas',
   'sri harikrishnadas goenka', 'Sri Harikrishnadas Goenka',
-  'hindi', 'Hindi'
 ] as const;
 
 const ENGLISH_KEYS = [
+  'english', 'English',
   'swami sivananda', 'Swami Sivananda',
   'shri purohit swami', 'Shri Purohit Swami',
   'dr. s. sankaranarayan', 'Dr. S. Sankaranarayan',
-  'english', 'English',
   'swami adidevananda', 'Swami Adidevananda',
   'swami gambirananda', 'Swami Gambirananda',
 ] as const;
 
-type TranslationRecord = Record<string, unknown> | undefined | null;
+type TranslationRecord = Record<string, unknown> | Record<string, unknown>[] | undefined | null;
 
-const cleanTranslationText = (raw: string): string => {
-  if (!raw || typeof raw !== 'string') return '';
+/**
+ * Clean raw Hindi/English translation strings for display while skipping placeholder commentaries.
+ */
+export const cleanTranslationString = (raw: unknown): string | null => {
+  if (typeof raw !== 'string') return null;
   let text = raw.trim();
-  // Strip leading verse references like "।।1.1।।", "1.1.", "1.1", "1.1 - 1.19"
-  text = text.replace(/^(?:।।\s*\d+(?:\.\d+)?\s*।।|\d+\.\d+(?:\s*-\s*\d+\.\d+)?\.?)\s*/, '');
-  // Normalize whitespace
+  if (!text || text.toLowerCase().includes('did not comment')) return null;
+  // Strip leading verse markers e.g. "।।1.1।।", "1.1.", "1.1 - 1.19"
+  text = text.replace(/^(?:।।|॥|\/\/|\|\|)?\s*\d+(?:\.\d+)?(?:\s*[-–—]{1,2}\s*\d+(?:\.\d+)?)?\s*(?:।।|॥|\/\/|\|\|)?\.?\s*/, '');
+  text = text.replace(/(?:।।|॥|\/\/|\|\|)\s*\d+(?:\.\d+)?\s*(?:।।|॥|\/\/|\|\|)/g, '');
+  // Clean footnote annotations e.g. (टिप्पणी प0 1.2)
+  text = text.replace(/\s*\([^)]*टिप्पणी[^)]*\)\s*/g, ' ');
+  text = text.replace(/\s*\[[^\]]*टिप्पणी[^\]]*\]\s*/g, ' ');
+  text = text.replace(/\s*\([^)]*प0[^)]*\)\s*/g, ' ');
+  // Clean colons inside brackets e.g. (युयुत्सव:) -> (युयुत्सव)
+  text = text.replace(/\s*\(\s*([^)]*?):?\s*\)\s*/g, ' ($1) ');
+  // Fix corrupt duplicate matras (e.g. मेरेे -> मेरे)
+  text = text.replace(/([\u093E-\u094C])[\u093E-\u094C]+/g, '$1');
   text = text.replace(/\s+/g, ' ').trim();
-  return text;
+  return text || null;
 };
 
-const getHindiTranslation = (translations: TranslationRecord): string => {
-  if (!translations || typeof translations !== 'object') return '';
+/**
+ * Resolve canonical Hindi and English translations consistently for both UI rendering and speech playback.
+ */
+export const resolveVerseTranslations = (
+  translations: TranslationRecord
+): { hindi: string; english: string } => {
+  if (!translations || typeof translations !== 'object') {
+    return { hindi: '', english: '' };
+  }
+
+  if (Array.isArray(translations)) {
+    const hindiAuthors = ['Swami Tejomayananda', 'Swami Ramsukhdas', 'Sri Harikrishnadas Goenka'];
+    const englishAuthors = [
+      'Swami Sivananda',
+      'Shri Purohit Swami',
+      'Dr. S. Sankaranarayan',
+      'Swami Adidevananda',
+      'Swami Gambirananda',
+    ];
+
+    let hindi = '';
+    for (const author of hindiAuthors) {
+      const match = translations.find((t) => t?.author_name === author);
+      const cleaned = cleanTranslationString(match?.description);
+      if (cleaned) {
+        hindi = cleaned;
+        break;
+      }
+    }
+    if (!hindi) {
+      const fallbackHi = translations.find((t) => t?.language === 'hindi');
+      hindi = cleanTranslationString(fallbackHi?.description) || '';
+    }
+
+    let english = '';
+    for (const author of englishAuthors) {
+      const match = translations.find((t) => t?.author_name === author);
+      const cleaned = cleanTranslationString(match?.description);
+      if (cleaned) {
+        english = cleaned;
+        break;
+      }
+    }
+    if (!english) {
+      const fallbackEn = translations.find((t) => t?.language === 'english');
+      english = cleanTranslationString(fallbackEn?.description) || '';
+    }
+
+    return { hindi, english };
+  }
+
+  const dict = translations as Record<string, unknown>;
+  let hindi = '';
   for (const key of HINDI_KEYS) {
-    const value = (translations as Record<string, unknown>)[key];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      const cleaned = cleanTranslationText(value);
-      if (cleaned && !cleaned.toLowerCase().includes('did not comment')) return cleaned;
+    const cleaned = cleanTranslationString(dict[key]);
+    if (cleaned) {
+      hindi = cleaned;
+      break;
     }
   }
-  return '';
-};
+  if (!hindi && typeof dict.description === 'string' && (!dict.language || dict.language === 'hindi')) {
+    hindi = cleanTranslationString(dict.description) || '';
+  }
 
-const getEnglishTranslation = (translations: TranslationRecord): string => {
-  if (!translations || typeof translations !== 'object') return '';
+  let english = '';
   for (const key of ENGLISH_KEYS) {
-    const value = (translations as Record<string, unknown>)[key];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      const cleaned = cleanTranslationText(value);
-      if (cleaned && !cleaned.toLowerCase().includes('did not comment')) return cleaned;
+    const cleaned = cleanTranslationString(dict[key]);
+    if (cleaned) {
+      english = cleaned;
+      break;
     }
   }
-  return '';
+  if (!english && typeof dict.description === 'string' && dict.language === 'english') {
+    english = cleanTranslationString(dict.description) || '';
+  }
+
+  return { hindi, english };
 };
 
 const normalizeVerse = (verse: any): any => {
   const rawTranslations = verse?.translations;
-  const hindi = getHindiTranslation(rawTranslations);
-  const english = getEnglishTranslation(rawTranslations);
+  const { hindi, english } = resolveVerseTranslations(rawTranslations);
 
   return {
     ...verse,
     translations: {
-      ...(typeof rawTranslations === 'object' && rawTranslations ? rawTranslations : {}),
+      ...(typeof rawTranslations === 'object' && !Array.isArray(rawTranslations) && rawTranslations ? rawTranslations : {}),
       hindi: hindi || (typeof rawTranslations?.hindi === 'string' ? rawTranslations.hindi : ''),
       english: english || (typeof rawTranslations?.english === 'string' ? rawTranslations.english : ''),
       'swami tejomayananda': hindi,
@@ -93,6 +159,12 @@ const getLocalGitaChapter = (num: number) => {
       translations: v?.hindi ? { hindi: v.hindi } : {},
     })),
   };
+};
+
+export const getLocalBhagavadGitaChapter = (chapterNumber: number): any[] | null => {
+  const local = getLocalGitaChapter(chapterNumber);
+  if (!local?.verses?.length) return null;
+  return local.verses.map(normalizeVerse);
 };
 
 const fetchBhagavadGitaChapter = async (num: number) => {
@@ -160,12 +232,17 @@ const LOCAL_STORY_CHAPTERS: Record<number, any> = {
   18: require('../../assets/data/gita_stories/chapter_18.json'),
 };
 
+export const getLocalBhagavadGitaStoryChapter = (chapterNumber: number): any | null =>
+  LOCAL_STORY_CHAPTERS[chapterNumber] || null;
+
 export const loadBhagavadGitaStoryChapter = async (
   chapterNumber: number
 ): Promise<any | null> => {
   try {
     const { api } = require('./api');
-    const res = await api.get(`/library/bhagavad-gita/story/${chapterNumber}`);
+    const res = await api.get(`/library/bhagavad-gita/story/${chapterNumber}`, {
+      timeout: 3500,
+    });
     if (res?.data && res.data.scenes) {
       return res.data;
     }

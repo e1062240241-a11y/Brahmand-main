@@ -31,13 +31,21 @@ export const isPlayerValid = (player: any): boolean => {
  */
 const DEFERRED_RELEASE_MS = 500;
 
-const actuallyReleasePlayer = (p: any) => {
+const silenceAndPausePlayer = (p: any) => {
   if (!p) return;
   try {
     if (isPlayerValid(p)) {
+      try { p.audioMixingMode = 'mixWithOthers'; } catch (_e) {}
+      try { p.muted = true; } catch (_e) {}
+      try { p.volume = 0; } catch (_e) {}
       try { p.pause(); } catch (_e) {}
     }
   } catch (_e) {}
+};
+
+const actuallyReleasePlayer = (p: any) => {
+  if (!p) return;
+  silenceAndPausePlayer(p);
   try {
     if (typeof p.release === 'function') p.release();
     else if (typeof p.destroy === 'function') p.destroy();
@@ -45,6 +53,7 @@ const actuallyReleasePlayer = (p: any) => {
 };
 
 const safeReleasePlayer = (p: any, delayMs = 0) => {
+  silenceAndPausePlayer(p);
   const doRelease = () => actuallyReleasePlayer(p);
   if (delayMs > 0) {
     setTimeout(doRelease, delayMs);
@@ -281,18 +290,23 @@ export class SafeVideoView extends Component<SafeVideoViewProps, SafeVideoViewSt
       surfaceType: propSurfaceType,
       ...nativeVideoProps
     } = restProps;
-    const resolvedSurfaceType =
-      propSurfaceType ?? (Platform.OS === 'android' ? 'textureView' : undefined);
-    const resolvedUseExoShutter = propUseExoShutter ?? true;
+    const androidOnlyProps =
+      Platform.OS === 'android'
+        ? {
+            surfaceType: propSurfaceType ?? 'textureView',
+            useExoShutter: propUseExoShutter ?? true,
+          }
+        : {};
+
+    const containerBaseStyle = posterSource ? styles.transparentWrapper : styles.defaultFallback;
 
     return (
-      <View style={[styles.defaultFallback, styles.containerOverflow, this.props.style]}>
+      <View style={[containerBaseStyle, styles.containerOverflow, this.props.style]}>
         <VideoViewComponent
           player={player}
           allowsVideoFrameAnalysis={this.props.allowsVideoFrameAnalysis ?? false}
-          surfaceType={resolvedSurfaceType}
-          useExoShutter={resolvedUseExoShutter}
           style={styles.videoFill}
+          {...androidOnlyProps}
           {...nativeVideoProps}
         />
       </View>
@@ -303,6 +317,9 @@ export class SafeVideoView extends Component<SafeVideoViewProps, SafeVideoViewSt
 const styles = StyleSheet.create({
   defaultFallback: {
     backgroundColor: '#000',
+  },
+  transparentWrapper: {
+    backgroundColor: 'transparent',
   },
   containerOverflow: {
     overflow: 'hidden',

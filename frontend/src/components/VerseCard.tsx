@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform, Modal, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { gitaSpeechService, SpeechLanguage } from '../services/gita-speech-service';
+import { resolveVerseTranslations } from '../services/bhagavad-geeta-service';
 
 const convertToHindiNumerals = (num: number) => {
   const hindiNumerals = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
@@ -36,25 +37,6 @@ interface VerseCardProps {
   onLayout?: (event: any) => void;
 }
 
-const cleanTranslationString = (raw: string | null | undefined): string | null => {
-  if (!raw || typeof raw !== 'string') return null;
-  let text = raw.trim();
-  if (text.toLowerCase().includes('did not comment')) return null;
-  // Strip leading verse markers e.g. "।।1.1।।", "1.1.", "1.1 - 1.19"
-  text = text.replace(/^(?:।।|॥|\/\/|\|\|)?\s*\d+(?:\.\d+)?(?:\s*--\s*\d+(?:\.\d+)?)?\s*(?:।।|॥|\/\/|\|\|)?\.?\s*/, '');
-  text = text.replace(/(?:।।|॥|\/\/|\|\|)\s*\d+(?:\.\d+)?\s*(?:।।|॥|\/\/|\|\|)/g, '');
-  // Clean footnote annotations e.g. (टिप्पणी प0 1.2)
-  text = text.replace(/\s*\([^)]*टिप्पणी[^)]*\)\s*/g, ' ');
-  text = text.replace(/\s*\[[^\]]*टिप्पणी[^\]]*\]\s*/g, ' ');
-  text = text.replace(/\s*\([^)]*प0[^)]*\)\s*/g, ' ');
-  // Clean colons inside brackets e.g. (युयुत्सव:) -> (युयुत्सव)
-  text = text.replace(/\s*\(\s*([^)]*?):?\s*\)\s*/g, ' ($1) ');
-  // Fix corrupt duplicate matras (e.g. मेरेे -> मेरे)
-  text = text.replace(/([\u093E-\u094C])[\u093E-\u094C]+/g, '$1');
-  text = text.replace(/\s+/g, ' ').trim();
-  return text || null;
-};
-
 const VerseCard = React.memo(({
   verse,
   nightMode,
@@ -69,7 +51,7 @@ const VerseCard = React.memo(({
   onToggleAudio,
   onLayout,
 }: VerseCardProps) => {
-  const [activeTab, setActiveTab] = useState<'both' | 'hindi' | 'english'>('both');
+  const [activeTab, setActiveTab] = useState<'hindi' | 'english'>('hindi');
   const [isExpanded, setIsExpanded] = useState(true);
   const [showAudioSheet, setShowAudioSheet] = useState(false);
   const [localPlaying, setLocalPlaying] = useState(false);
@@ -96,59 +78,13 @@ const VerseCard = React.memo(({
     .replace(/[\u1CD0-\u1CFF\u0951-\u0952]/g, '')
     .trim();
 
-  let rawHindi: string | null = null;
-  let rawEnglish: string | null = null;
-
-  if (verse.translations) {
-    if (Array.isArray(verse.translations)) {
-      const gitaTranslations: VerseTranslation[] = verse.translations;
-      const sivananda = gitaTranslations.find((t) => t.author_name === 'Swami Sivananda');
-      const purohit = gitaTranslations.find((t) => t.author_name === 'Shri Purohit Swami');
-      const sankaranarayan = gitaTranslations.find((t) => t.author_name === 'Dr. S. Sankaranarayan');
-      const adidevananda = gitaTranslations.find((t) => t.author_name === 'Swami Adidevananda');
-      const generalEnglish = gitaTranslations.find((t) => t.language === 'english');
-
-      const ramsukhdas = gitaTranslations.find((t) => t.author_name === 'Swami Ramsukhdas');
-      const tejomayananda = gitaTranslations.find((t) => t.author_name === 'Swami Tejomayananda');
-      const generalHindi = gitaTranslations.find((t) => t.language === 'hindi');
-
-      rawHindi = ramsukhdas?.description || tejomayananda?.description || generalHindi?.description || null;
-      rawEnglish =
-        sivananda?.description ||
-        purohit?.description ||
-        sankaranarayan?.description ||
-        generalEnglish?.description ||
-        adidevananda?.description ||
-        null;
-    } else if (typeof verse.translations === 'object') {
-      const dict = verse.translations as Record<string, any>;
-      rawHindi =
-        dict.hindi ||
-        dict['swami tejomayananda'] ||
-        dict['swami ramsukhdas'] ||
-        dict['sri harikrishnadas goenka'] ||
-        null;
-
-      rawEnglish =
-        dict.english ||
-        dict['swami sivananda'] ||
-        dict['shri purohit swami'] ||
-        dict['dr. s. sankaranarayan'] ||
-        dict['swami adidevananda'] ||
-        dict['swami gambirananda'] ||
-        null;
-
-      if (!rawHindi && typeof dict.description === 'string' && (!dict.language || dict.language === 'hindi')) {
-        rawHindi = dict.description;
-      }
-      if (!rawEnglish && typeof dict.description === 'string' && dict.language === 'english') {
-        rawEnglish = dict.description;
-      }
-    }
-  }
-
-  const hindiText = cleanTranslationString(rawHindi);
-  const englishText = cleanTranslationString(rawEnglish);
+  const { hindi, english } = resolveVerseTranslations(verse.translations as any);
+  const hindiText = hindi || null;
+  const englishText = english || null;
+  const effectiveTab: 'hindi' | 'english' =
+    activeTab === 'english'
+      ? (englishText ? 'english' : 'hindi')
+      : (hindiText ? 'hindi' : 'english');
 
   const verseNumHindi = convertToHindiNumerals(Number(verse.verse) || index + 1);
   const chNumHindi = convertToHindiNumerals(chapterNumber);
@@ -241,16 +177,26 @@ const VerseCard = React.memo(({
             onPress={handleSpeakerPress}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={[
-              styles.actionBtn,
-              isAudioActive && (nightMode ? styles.actionBtnActiveNight : styles.actionBtnActive),
+              styles.listenPillBtn,
+              nightMode && styles.listenPillBtnNight,
+              isAudioActive && (nightMode ? styles.listenPillBtnActiveNight : styles.listenPillBtnActive),
             ]}
             accessibilityLabel="श्लोक पाठ सुनें"
           >
             <Ionicons
-              name={isAudioActive ? 'volume-high' : 'volume-medium-outline'}
-              size={18}
-              color={isAudioActive ? '#FF9933' : (nightMode ? '#A8927F' : '#9E8674')}
+              name={isAudioActive ? 'volume-high' : 'play-circle-outline'}
+              size={16}
+              color={isAudioActive ? '#FF9933' : (nightMode ? '#E8D5C4' : '#743B27')}
             />
+            <Text
+              style={[
+                styles.listenPillText,
+                nightMode && styles.listenPillTextNight,
+                isAudioActive && styles.listenPillTextActive,
+              ]}
+            >
+              {isAudioActive ? 'रोकें' : 'सुनें'}
+            </Text>
           </TouchableOpacity>
 
           {onToggleBookmark && (
@@ -301,40 +247,22 @@ const VerseCard = React.memo(({
       {/* ── Translation & Bhashya Card ── */}
       {(hindiText || englishText) && (
         <View style={[styles.translationCard, nightMode && styles.translationCardNight]}>
-          {/* Tabs to switch or view both */}
+          {/* Tabs to switch between Hindi and English */}
           <View style={styles.tabBar}>
             <View style={styles.tabButtonsRow}>
-              <TouchableOpacity
-                style={[
-                  styles.tabButton,
-                  activeTab === 'both' && (nightMode ? styles.tabButtonActiveNight : styles.tabButtonActive),
-                ]}
-                onPress={() => setActiveTab('both')}
-              >
-                <Text
-                  style={[
-                    styles.tabButtonText,
-                    activeTab === 'both' && (nightMode ? styles.tabButtonTextActiveNight : styles.tabButtonTextActive),
-                    nightMode && activeTab !== 'both' && styles.textMutedNight,
-                  ]}
-                >
-                  सभी अर्थ
-                </Text>
-              </TouchableOpacity>
-
               {hindiText && (
                 <TouchableOpacity
                   style={[
                     styles.tabButton,
-                    activeTab === 'hindi' && (nightMode ? styles.tabButtonActiveNight : styles.tabButtonActive),
+                    effectiveTab === 'hindi' && (nightMode ? styles.tabButtonActiveNight : styles.tabButtonActive),
                   ]}
                   onPress={() => setActiveTab('hindi')}
                 >
                   <Text
                     style={[
                       styles.tabButtonText,
-                      activeTab === 'hindi' && (nightMode ? styles.tabButtonTextActiveNight : styles.tabButtonTextActive),
-                      nightMode && activeTab !== 'hindi' && styles.textMutedNight,
+                      effectiveTab === 'hindi' && (nightMode ? styles.tabButtonTextActiveNight : styles.tabButtonTextActive),
+                      nightMode && effectiveTab !== 'hindi' && styles.textMutedNight,
                     ]}
                   >
                     हिन्दी
@@ -346,15 +274,15 @@ const VerseCard = React.memo(({
                 <TouchableOpacity
                   style={[
                     styles.tabButton,
-                    activeTab === 'english' && (nightMode ? styles.tabButtonActiveNight : styles.tabButtonActive),
+                    effectiveTab === 'english' && (nightMode ? styles.tabButtonActiveNight : styles.tabButtonActive),
                   ]}
                   onPress={() => setActiveTab('english')}
                 >
                   <Text
                     style={[
                       styles.tabButtonText,
-                      activeTab === 'english' && (nightMode ? styles.tabButtonTextActiveNight : styles.tabButtonTextActive),
-                      nightMode && activeTab !== 'english' && styles.textMutedNight,
+                      effectiveTab === 'english' && (nightMode ? styles.tabButtonTextActiveNight : styles.tabButtonTextActive),
+                      nightMode && effectiveTab !== 'english' && styles.textMutedNight,
                     ]}
                   >
                     English
@@ -381,7 +309,7 @@ const VerseCard = React.memo(({
           {isExpanded && (
             <View style={styles.translationBody}>
               {/* Hindi Translation */}
-              {(activeTab === 'both' || activeTab === 'hindi') && hindiText && (
+              {effectiveTab === 'hindi' && hindiText && (
                 <View style={styles.langSection}>
                   <View style={styles.langHeaderRow}>
                     <View style={[styles.langDot, { backgroundColor: '#C6A16B' }]} />
@@ -402,14 +330,8 @@ const VerseCard = React.memo(({
               )}
 
               {/* English Translation */}
-              {(activeTab === 'both' || activeTab === 'english') && englishText && (
-                <View
-                  style={[
-                    styles.langSection,
-                    activeTab === 'both' && hindiText && styles.langSectionDivider,
-                    activeTab === 'both' && hindiText && nightMode && styles.langSectionDividerNight,
-                  ]}
-                >
+              {effectiveTab === 'english' && englishText && (
+                <View style={styles.langSection}>
                   <View style={styles.langHeaderRow}>
                     <View style={[styles.langDot, { backgroundColor: '#743B27' }]} />
                     <Text style={[styles.langHeading, nightMode && styles.langHeadingNight]}>
@@ -441,108 +363,115 @@ const VerseCard = React.memo(({
         </View>
       )}
 
-      {/* ── Audio Recitation Mode Modal ── */}
-      <Modal visible={showAudioSheet} transparent animationType="fade">
-        <Pressable style={styles.audioModalOverlay} onPress={() => setShowAudioSheet(false)}>
-          <View style={[styles.audioModalBox, nightMode && styles.audioModalBoxNight]}>
-            <View style={styles.audioModalHeader}>
-              <View style={styles.audioHeaderTitleRow}>
-                <Ionicons name="musical-notes" size={18} color={nightMode ? '#FFB870' : '#8A4A28'} />
-                <Text style={[styles.audioModalTitle, nightMode && styles.audioModalTitleNight]}>
-                  {verseRefLabel} पाठ सुनें
-                </Text>
+      {/* ── Audio Recitation Mode Modal (mounted only while open to keep chapter switches instant) ── */}
+      {showAudioSheet && (
+        <Modal
+          visible={true}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowAudioSheet(false)}
+        >
+          <Pressable style={styles.audioModalOverlay} onPress={() => setShowAudioSheet(false)}>
+            <View style={[styles.audioModalBox, nightMode && styles.audioModalBoxNight]}>
+              <View style={styles.audioModalHeader}>
+                <View style={styles.audioHeaderTitleRow}>
+                  <Ionicons name="musical-notes" size={18} color={nightMode ? '#FFB870' : '#8A4A28'} />
+                  <Text style={[styles.audioModalTitle, nightMode && styles.audioModalTitleNight]}>
+                    {verseRefLabel} पाठ सुनें
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setShowAudioSheet(false)} style={styles.audioModalCloseBtn}>
+                  <Ionicons name="close" size={18} color={nightMode ? '#C4B5A5' : '#8A7568'} />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity onPress={() => setShowAudioSheet(false)} style={styles.audioModalCloseBtn}>
-                <Ionicons name="close" size={18} color={nightMode ? '#C4B5A5' : '#8A7568'} />
-              </TouchableOpacity>
+
+              <View style={styles.audioOptionsList}>
+                <TouchableOpacity
+                  style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
+                  onPress={() => handleSelectAudioOption('sanskrit')}
+                  activeOpacity={0.8}
+                >
+                  <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FFF3E0' }]}>
+                    <Text style={styles.audioOptionOm}>ॐ</Text>
+                  </View>
+                  <View style={styles.audioOptionTextCol}>
+                    <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
+                      संस्कृत श्लोक पाठ
+                    </Text>
+                    <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
+                      मधुर दिव्य स्वर (रुक-रुक कर शांत उच्चारण)
+                    </Text>
+                  </View>
+                  <Ionicons name="play-circle" size={24} color="#E89A3C" />
+                </TouchableOpacity>
+
+                {hindiText ? (
+                  <TouchableOpacity
+                    style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
+                    onPress={() => handleSelectAudioOption('hindi')}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FDF1E6' }]}>
+                      <Ionicons name="book-outline" size={17} color="#B35B21" />
+                    </View>
+                    <View style={styles.audioOptionTextCol}>
+                      <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
+                        हिन्दी अनुवाद
+                      </Text>
+                      <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
+                        सरल हिन्दी भावार्थ (मधुर दिव्य स्वर)
+                      </Text>
+                    </View>
+                    <Ionicons name="play-circle" size={24} color="#B35B21" />
+                  </TouchableOpacity>
+                ) : null}
+
+                {englishText ? (
+                  <TouchableOpacity
+                    style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
+                    onPress={() => handleSelectAudioOption('english')}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.audioOptionIconCircle, { backgroundColor: '#F0F4F8' }]}>
+                      <Ionicons name="globe-outline" size={17} color="#3B6790" />
+                    </View>
+                    <View style={styles.audioOptionTextCol}>
+                      <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
+                        English Translation
+                      </Text>
+                      <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
+                        English meaning and commentary
+                      </Text>
+                    </View>
+                    <Ionicons name="play-circle" size={24} color="#3B6790" />
+                  </TouchableOpacity>
+                ) : null}
+
+                {hindiText ? (
+                  <TouchableOpacity
+                    style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
+                    onPress={() => handleSelectAudioOption('both')}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FDF7EB' }]}>
+                      <Ionicons name="sparkles" size={17} color="#D48817" />
+                    </View>
+                    <View style={styles.audioOptionTextCol}>
+                      <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
+                        सम्पूर्ण पाठ
+                      </Text>
+                      <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
+                        संस्कृत श्लोक एवं हिन्दी भावार्थ (विश्राम सहित)
+                      </Text>
+                    </View>
+                    <Ionicons name="play-circle" size={24} color="#D48817" />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
             </View>
-
-            <View style={styles.audioOptionsList}>
-              <TouchableOpacity
-                style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
-                onPress={() => handleSelectAudioOption('sanskrit')}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FFF3E0' }]}>
-                  <Text style={styles.audioOptionOm}>ॐ</Text>
-                </View>
-                <View style={styles.audioOptionTextCol}>
-                  <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
-                    संस्कृत श्लोक पाठ
-                  </Text>
-                  <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
-                    मधुर दिव्य स्वर (रुक-रुक कर शांत उच्चारण)
-                  </Text>
-                </View>
-                <Ionicons name="play-circle" size={24} color="#E89A3C" />
-              </TouchableOpacity>
-
-              {hindiText ? (
-                <TouchableOpacity
-                  style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
-                  onPress={() => handleSelectAudioOption('hindi')}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FDF1E6' }]}>
-                    <Ionicons name="book-outline" size={17} color="#B35B21" />
-                  </View>
-                  <View style={styles.audioOptionTextCol}>
-                    <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
-                      हिन्दी अनुवाद
-                    </Text>
-                    <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
-                      सरल हिन्दी भावार्थ (मधुर दिव्य स्वर)
-                    </Text>
-                  </View>
-                  <Ionicons name="play-circle" size={24} color="#B35B21" />
-                </TouchableOpacity>
-              ) : null}
-
-              {englishText ? (
-                <TouchableOpacity
-                  style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
-                  onPress={() => handleSelectAudioOption('english')}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.audioOptionIconCircle, { backgroundColor: '#F0F4F8' }]}>
-                    <Ionicons name="globe-outline" size={17} color="#3B6790" />
-                  </View>
-                  <View style={styles.audioOptionTextCol}>
-                    <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
-                      English Translation
-                    </Text>
-                    <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
-                      English meaning and commentary
-                    </Text>
-                  </View>
-                  <Ionicons name="play-circle" size={24} color="#3B6790" />
-                </TouchableOpacity>
-              ) : null}
-
-              {hindiText ? (
-                <TouchableOpacity
-                  style={[styles.audioOptionItem, nightMode && styles.audioOptionItemNight]}
-                  onPress={() => handleSelectAudioOption('both')}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.audioOptionIconCircle, { backgroundColor: '#FDF7EB' }]}>
-                    <Ionicons name="sparkles" size={17} color="#D48817" />
-                  </View>
-                  <View style={styles.audioOptionTextCol}>
-                    <Text style={[styles.audioOptionLabel, nightMode && styles.audioOptionLabelNight]}>
-                      सम्पूर्ण पाठ
-                    </Text>
-                    <Text style={[styles.audioOptionSub, nightMode && styles.audioOptionSubNight]}>
-                      संस्कृत श्लोक एवं हिन्दी भावार्थ (विश्राम सहित)
-                    </Text>
-                  </View>
-                  <Ionicons name="play-circle" size={24} color="#D48817" />
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          </View>
-        </Pressable>
-      </Modal>
+          </Pressable>
+        </Modal>
+      )}
     </View>
   );
 }, (prev, next) => {
@@ -640,6 +569,40 @@ const styles = StyleSheet.create({
   },
   actionBtnActiveNight: {
     backgroundColor: 'rgba(255, 165, 52, 0.2)',
+  },
+  listenPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: 'rgba(116, 59, 39, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(116, 59, 39, 0.18)',
+  },
+  listenPillBtnNight: {
+    backgroundColor: 'rgba(232, 213, 196, 0.1)',
+    borderColor: 'rgba(232, 213, 196, 0.22)',
+  },
+  listenPillBtnActive: {
+    backgroundColor: 'rgba(232, 154, 60, 0.16)',
+    borderColor: 'rgba(255, 153, 51, 0.45)',
+  },
+  listenPillBtnActiveNight: {
+    backgroundColor: 'rgba(255, 165, 52, 0.22)',
+    borderColor: 'rgba(255, 153, 51, 0.5)',
+  },
+  listenPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#743B27',
+  },
+  listenPillTextNight: {
+    color: '#E8D5C4',
+  },
+  listenPillTextActive: {
+    color: '#FF9933',
   },
 
   /* Sanskrit Shloka */

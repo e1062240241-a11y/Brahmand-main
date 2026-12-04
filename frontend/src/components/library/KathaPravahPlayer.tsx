@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   TouchableOpacity,
   Pressable,
@@ -48,6 +49,7 @@ interface KathaPravahPlayerProps {
   chapterData: GitaStoryChapter | null;
   initialSceneId?: string | null;
   onClose: () => void;
+  onNextChapter?: () => void;
   onSwitchToClassical?: () => void;
 }
 
@@ -131,6 +133,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   chapterData,
   initialSceneId = null,
   onClose,
+  onNextChapter,
   onSwitchToClassical,
 }) => {
   const insets = useSafeAreaInsets();
@@ -139,17 +142,19 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
 
   const isCompact = width < 360;
 
-  // Frame the 4:5 (720x900) cropped video without zooming or cropping on any viewport
+  // Frame the 4:5 (720x900) video with at most ~6% gentle expansion (~2.8% trim per side)
+  // so Arjuna, Sri Krishna, and the sun remain unclipped while blending into the ambient full-screen canvas.
   const videoBoxStyle = useMemo(() => {
     const targetRatio = 4 / 5;
+    const maxGentleExpand = 1.06;
     const screenRatio = width / Math.max(1, height);
     if (screenRatio > targetRatio) {
       const boxHeight = height;
-      const boxWidth = Math.round(boxHeight * targetRatio);
+      const boxWidth = Math.min(width, Math.round(boxHeight * targetRatio * maxGentleExpand));
       return { width: boxWidth, height: boxHeight };
     }
     const boxWidth = width;
-    const boxHeight = Math.round(boxWidth / targetRatio);
+    const boxHeight = Math.min(height, Math.round((boxWidth / targetRatio) * maxGentleExpand));
     return { width: boxWidth, height: boxHeight };
   }, [width, height]);
 
@@ -167,13 +172,31 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   const [wantPlaying, setWantPlaying] = useState(true);
   const [isComplete, setIsComplete] = useState(false);
   const [speechFallbackMode, setSpeechFallbackMode] = useState(false);
+  const [networkSlowFallback, setNetworkSlowFallback] = useState(false);
   const [speechSpeaking, setSpeechSpeaking] = useState(false);
   const [silentMode, setSilentMode] = useState(false);
   const [silentElapsed, setSilentElapsed] = useState(0);
+  const [audioModeReady, setAudioModeReady] = useState(false);
+  const [videoFirstFrame, setVideoFirstFrame] = useState(false);
 
   const finishedRef = useRef<string | null>(null);
   const silentClockRef = useRef(0);
   const segChangedAtRef = useRef(0);
+  const segIndexRef = useRef(segIndex);
+  useEffect(() => {
+    segIndexRef.current = segIndex;
+  }, [segIndex]);
+  const closingRef = useRef(false);
+  const videoResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastVideoResumeAtRef = useRef(0);
+  const lastAudioPlayKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      closingRef.current = false;
+      lastAudioPlayKeyRef.current = null;
+    }
+  }, [visible]);
 
   const currentSegment: KathaSegment | null = segments[segIndex] || null;
 
@@ -184,25 +207,38 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
       player.loop = true;
       player.muted = true;
       try {
+        player.volume = 0;
+      } catch {}
+      try {
+        player.audioMixingMode = 'mixWithOthers';
+      } catch {}
+      try {
         player.play();
       } catch {}
     }
   );
 
-  // Ensure the background video keeps playing reliably once readyToPlay and
-  // does not stall when audio playback grabs focus on Android/iOS.
+  // Ensure the background video plays cleanly once readyToPlay without
+  // spinning in a tight loop when iOS audio playback updates AVAudioSession.
   useEffect(() => {
-    if (!visible || !isPlayerValid(bgVideoPlayer)) return;
+    if (!visible || closingRef.current || !isPlayerValid(bgVideoPlayer)) return;
     try {
       bgVideoPlayer.play();
     } catch {}
+
+    const clearResumeTimer = () => {
+      if (videoResumeTimerRef.current) {
+        clearTimeout(videoResumeTimerRef.current);
+        videoResumeTimerRef.current = null;
+      }
+    };
 
     const subs: { remove?: () => void }[] = [];
     if (typeof bgVideoPlayer.addListener === 'function') {
       try {
         subs.push(
           bgVideoPlayer.addListener('statusChange', (payload: any) => {
-            if (payload?.status === 'readyToPlay' && isPlayerValid(bgVideoPlayer)) {
+            if (!closingRef.current && payload?.status === 'readyToPlay' && isPlayerValid(bgVideoPlayer)) {
               try {
                 bgVideoPlayer.play();
               } catch {}
@@ -211,17 +247,29 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
         );
         subs.push(
           bgVideoPlayer.addListener('playingChange', (payload: any) => {
-            if (payload && payload.isPlaying === false && isPlayerValid(bgVideoPlayer)) {
+            if (closingRef.current || !payload || payload.isPlaying !== false) return;
+            // Only recover when transitioning from playing -> paused, with cooldown to avoid iOS feedback loops
+            if (payload.oldIsPlaying === false) return;
+            const now = Date.now();
+            if (now - lastVideoResumeAtRef.current < 1500) return;
+
+            clearResumeTimer();
+            videoResumeTimerRef.current = setTimeout(() => {
+              videoResumeTimerRef.current = null;
+              if (closingRef.current || !isPlayerValid(bgVideoPlayer)) return;
+              if (bgVideoPlayer.status !== 'readyToPlay') return;
+              lastVideoResumeAtRef.current = Date.now();
               try {
                 bgVideoPlayer.play();
               } catch {}
-            }
+            }, 350);
           })
         );
       } catch {}
     }
 
     return () => {
+      clearResumeTimer();
       subs.forEach((s) => {
         try {
           s?.remove?.();
@@ -260,31 +308,43 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     (playerStatus?.currentTime ?? 0) <= 0 &&
     !playerStatus?.error;
 
-  // Configure audio mode once
+  // Configure audio mode once (mixWithOthers keeps muted Kurukshetra video & narration harmonious on iOS)
   useEffect(() => {
+    let mounted = true;
     setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: false,
-    }).catch(() => {});
+      interruptionMode: 'mixWithOthers',
+    })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setAudioModeReady(true);
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  // ── Prefetch next 2 segments so switching Prasangs is instant ──
+  // ── Prefetch next segment after a short delay so active segment audio is uncontended ──
   useEffect(() => {
     if (!visible || !backendBase || segments.length === 0) return;
-    const targets = [segments[segIndex + 1], segments[segIndex + 2]].filter(Boolean);
-    if (targets.length === 0) return;
+    const nextSeg = segments[segIndex + 1];
+    if (!nextSeg) return;
 
     const controller = new AbortController();
-    targets.forEach((seg) => {
-      const url = `${backendBase}/library/bhagavad-gita/story-audio/${chapter}/${seg.id}`;
+    const delayTimer = setTimeout(() => {
+      const url = `${backendBase}/library/bhagavad-gita/story-audio/${chapter}/${nextSeg.id}`;
       fetch(url, {
         method: 'GET',
         headers: { Range: 'bytes=0-0' },
         signal: controller.signal,
       }).catch(() => {});
-    });
+    }, 1500);
 
-    return () => controller.abort();
+    return () => {
+      clearTimeout(delayTimer);
+      controller.abort();
+    };
   }, [visible, backendBase, chapter, segIndex, segments]);
 
   // ── Backend stream failed → fall back to device/browser Hindi voice ──
@@ -294,22 +354,66 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     return () => clearTimeout(t);
   }, [audioUrl, playerStatus?.error, speechFallbackMode, silentMode]);
 
+  // ── Backend stream stalled/unresponsive → fall back cleanly instead of hanging in preparing ──
+  useEffect(() => {
+    if (
+      !visible ||
+      closingRef.current ||
+      !audioModeReady ||
+      speechFallbackMode ||
+      silentMode ||
+      isComplete ||
+      !wantPlaying ||
+      !audioUrl ||
+      playerStatus?.isLoaded ||
+      playerStatus?.playing ||
+      playerStatus?.error
+    ) {
+      return;
+    }
+    const timeout = setTimeout(() => {
+      if (!closingRef.current) {
+        console.warn('[KathaPravah] Backend audio timed out, falling back to offline TTS.');
+        setNetworkSlowFallback(true);
+        setSpeechFallbackMode(true);
+      }
+    }, 2000);
+    return () => clearTimeout(timeout);
+  }, [
+    visible,
+    audioModeReady,
+    speechFallbackMode,
+    silentMode,
+    isComplete,
+    wantPlaying,
+    audioUrl,
+    playerStatus?.isLoaded,
+    playerStatus?.playing,
+    playerStatus?.error,
+  ]);
+
   // ── Drive primary streaming voice playback ──
   useEffect(() => {
-    if (!audioPlayer || !visible || speechFallbackMode) return;
-    if (wantPlaying && !silentMode && !isComplete && audioUrl) {
-      if (!playerStatus?.playing) {
-        try {
-          audioPlayer.play();
-        } catch {}
-      }
-    } else if (playerStatus?.playing) {
+    if (!audioPlayer) return;
+    if (!visible || closingRef.current || speechFallbackMode || !wantPlaying || silentMode || isComplete || !audioUrl) {
+      lastAudioPlayKeyRef.current = null;
       try {
         audioPlayer.pause();
       } catch {}
+      return;
     }
+    if (!audioModeReady) return;
+    if (playerStatus?.playing) return;
+
+    const triggerKey = `${audioUrl}:${playerStatus?.isLoaded ? 'loaded' : 'init'}`;
+    if (lastAudioPlayKeyRef.current === triggerKey) return;
+    lastAudioPlayKeyRef.current = triggerKey;
+    try {
+      audioPlayer.play();
+    } catch {}
   }, [
     audioPlayer,
+    audioModeReady,
     visible,
     speechFallbackMode,
     wantPlaying,
@@ -320,7 +424,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     playerStatus?.isLoaded,
   ]);
 
-  // Pause primary audio player when swapped or unmounted
+  // Pause primary audio player when swapped or unmounted (useAudioPlayer releases it via useReleasingSharedObject)
   useEffect(() => {
     return () => {
       try {
@@ -342,14 +446,16 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     segChangedAtRef.current = Date.now();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
-    if (segIndex >= segments.length - 1) {
+    if (segIndexRef.current >= segments.length - 1) {
       setIsComplete(true);
       setWantPlaying(false);
       return;
     }
-    setSegIndex(segIndex + 1);
+    const nextIdx = segIndexRef.current + 1;
+    segIndexRef.current = nextIdx;
+    setSegIndex(nextIdx);
     setWantPlaying(true);
-  }, [segIndex, segments.length]);
+  }, [segments.length]);
 
   // ── Auto-advance when primary streaming audio finishes ──
   useEffect(() => {
@@ -391,13 +497,14 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     }
 
     const startTimer = setTimeout(() => {
-      if (cancelled) return;
+      if (cancelled || closingRef.current) return;
       gitaSpeechService
         .speak({
           text: textToSpeak,
           type: 'hindi',
           voiceGender: 'male',
           rate: 0.9,
+          offlineOnly: true,
           onStart: () => {
             if (!cancelled) setSpeechSpeaking(true);
           },
@@ -467,6 +574,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     if (isComplete) {
       finishedRef.current = null;
       silentClockRef.current = 0;
+      segIndexRef.current = 0;
       setSilentElapsed(0);
       setSegIndex(0);
       setIsComplete(false);
@@ -476,9 +584,52 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     setWantPlaying((w) => !w);
   }, [isComplete]);
 
+  const handleNextChapter = useCallback(() => {
+    if (!onNextChapter || chapter >= 18) return;
+    Haptics.selectionAsync().catch(() => {});
+    closingRef.current = false;
+    gitaSpeechService.stop().catch(() => {});
+    try {
+      audioPlayer.pause();
+    } catch {}
+    finishedRef.current = null;
+    silentClockRef.current = 0;
+    segChangedAtRef.current = Date.now();
+    lastAudioPlayKeyRef.current = null;
+    segIndexRef.current = 0;
+    setSilentElapsed(0);
+    setSpeechSpeaking(false);
+    setSilentMode(false);
+    setSpeechFallbackMode(false);
+    setNetworkSlowFallback(false);
+    setIsComplete(false);
+    setSegIndex(0);
+    setWantPlaying(true);
+    onNextChapter();
+  }, [onNextChapter, chapter, audioPlayer]);
+
   const goToSegment = useCallback(
     (delta: number) => {
       if (segments.length === 0) return;
+      const currentIdx = segIndexRef.current;
+      const next = currentIdx + delta;
+
+      if (next >= segments.length) {
+        if (onNextChapter && chapter < 18) {
+          handleNextChapter();
+          return;
+        }
+        Haptics.selectionAsync().catch(() => {});
+        gitaSpeechService.stop().catch(() => {});
+        finishedRef.current = null;
+        silentClockRef.current = 0;
+        segChangedAtRef.current = Date.now();
+        setSilentElapsed(0);
+        setIsComplete(true);
+        setWantPlaying(false);
+        return;
+      }
+
       Haptics.selectionAsync().catch(() => {});
       gitaSpeechService.stop().catch(() => {});
       finishedRef.current = null;
@@ -487,24 +638,25 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
       setSilentElapsed(0);
       setIsComplete(false);
 
-      const next = segIndex + delta;
       if (next < 0) {
+        segIndexRef.current = 0;
         setSegIndex(0);
         setWantPlaying(true);
         return;
       }
-      if (next >= segments.length) {
-        setIsComplete(true);
-        setWantPlaying(false);
-        return;
-      }
+      segIndexRef.current = next;
       setSegIndex(next);
       setWantPlaying(true);
     },
-    [segIndex, segments.length]
+    [segments.length, onNextChapter, chapter, handleNextChapter]
   );
 
   const handleClose = useCallback(() => {
+    closingRef.current = true;
+    if (videoResumeTimerRef.current) {
+      clearTimeout(videoResumeTimerRef.current);
+      videoResumeTimerRef.current = null;
+    }
     try {
       audioPlayer.pause();
     } catch {}
@@ -518,6 +670,8 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     setCurrentPlayingSceneId(null);
     onClose();
   }, [audioPlayer, bgVideoPlayer, onClose, setIsPlayingStore, setCurrentPlayingSceneId]);
+
+  const edgeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -540,23 +694,81 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
 
   if (!visible) return null;
 
+  const bottomEdgeInset = Math.max(insets.bottom, 16) + 12;
+  const stageBottomBias = height > 740 ? Math.round((bottomEdgeInset + 56) * 0.5) : 0;
+
   return (
-    <View style={styles.root}>
+    <View
+      style={[styles.root, { width, height }]}
+      onTouchStart={(e) => {
+        if (Platform.OS === 'ios') {
+          edgeTouchStartRef.current = {
+            x: e.nativeEvent.pageX,
+            y: e.nativeEvent.pageY,
+          };
+        }
+      }}
+      onTouchEnd={(e) => {
+        if (Platform.OS !== 'ios' || !edgeTouchStartRef.current) return;
+        const start = edgeTouchStartRef.current;
+        edgeTouchStartRef.current = null;
+        const dx = e.nativeEvent.pageX - start.x;
+        const dy = e.nativeEvent.pageY - start.y;
+        if (start.x < 40 && dx > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          handleClose();
+        }
+      }}
+    >
       {/* ── Pure Full-Screen Background Video (Arjuna & Sri Krishna) ── */}
-      <View style={styles.videoStageBackdrop} pointerEvents="none">
-        <SafeVideoView
-          key="katha-pravah-fullscreen-video-v5"
-          player={bgVideoPlayer}
-          source={GITA_COSMIC_MEDIA.kathaPravahVideoLocal}
-          posterSource={GITA_COSMIC_MEDIA.kathaPravahPosterLocal}
-          style={videoBoxStyle}
-          contentFit="contain"
-          surfaceType="textureView"
-          useExoShutter={true}
-          nativeControls={false}
-          allowsPictureInPicture={false}
-          playsInline
+      <View
+        style={[styles.videoStageBackdrop, { width, height, paddingBottom: stageBottomBias }]}
+        pointerEvents="none"
+      >
+        <LinearGradient
+          colors={['#140803', '#0A0402', '#080402']}
+          locations={[0, 0.5, 1]}
+          style={StyleSheet.absoluteFillObject}
         />
+
+        <View style={[styles.videoFrame, videoBoxStyle]}>
+          {!videoFirstFrame && (
+            <Image
+              source={GITA_COSMIC_MEDIA.kathaPravahPosterLocal}
+              style={StyleSheet.absoluteFillObject}
+              resizeMode="cover"
+            />
+          )}
+          <SafeVideoView
+            key="katha-pravah-fullscreen-video-v7"
+            player={bgVideoPlayer}
+            source={GITA_COSMIC_MEDIA.kathaPravahVideoLocal}
+            posterSource={GITA_COSMIC_MEDIA.kathaPravahPosterLocal}
+            style={{
+              width: videoBoxStyle.width,
+              height: videoBoxStyle.height,
+              alignSelf: 'center',
+            }}
+            contentFit="cover"
+            surfaceType="textureView"
+            useExoShutter={false}
+            nativeControls={false}
+            allowsPictureInPicture={false}
+            playsInline
+            onFirstFrameRender={() => setVideoFirstFrame(true)}
+          />
+          {videoBoxStyle.height < height && (
+            <>
+              <LinearGradient
+                colors={['rgba(18, 8, 3, 0.72)', 'transparent']}
+                style={styles.frameFeatherTop}
+              />
+              <LinearGradient
+                colors={['transparent', 'rgba(8, 4, 2, 0.78)']}
+                style={styles.frameFeatherBottom}
+              />
+            </>
+          )}
+        </View>
 
         {/* Subtle edge-only gradients for icon readability; center stays 100% pure */}
         <LinearGradient
@@ -569,12 +781,19 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
         />
       </View>
 
-        {/* Tap center canvas to toggle play/pause */}
-        <Pressable
-          style={styles.centerTapArea}
-          onPress={togglePlay}
-          accessibilityLabel={isPlayingNow ? 'कथा विराम' : 'कथा चलाएँ'}
-        />
+      {/* Tap center canvas (clear of top HUD and bottom controls) to toggle play/pause */}
+      <Pressable
+        style={[
+          styles.centerTapArea,
+          {
+            top: insets.top + 64,
+            bottom: bottomEdgeInset + 132,
+          },
+        ]}
+        disabled={isComplete}
+        onPress={togglePlay}
+        accessibilityLabel={isPlayingNow ? 'कथा विराम' : 'कथा चलाएँ'}
+      />
 
         {/* ── Minimal Top Edge Controls ── */}
         <View
@@ -590,7 +809,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
           <TouchableOpacity
             style={styles.hudIconBtn}
             onPress={handleClose}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             accessibilityLabel="कथा प्रवाह बंद करें"
           >
             <Ionicons name="chevron-back" size={22} color="#FDE68A" />
@@ -621,7 +840,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
           style={[
             styles.bottomContainer,
             {
-              paddingBottom: Math.max(insets.bottom, 12) + 8,
+              paddingBottom: bottomEdgeInset,
               paddingHorizontal: isCompact ? 14 : 20,
             },
           ]}
@@ -636,14 +855,35 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
             <View style={styles.completePill}>
               <Text style={styles.completeTitle}>॥ अध्याय {chapter} कथा सम्पूर्ण ॥</Text>
               <View style={styles.completeBtnRow}>
-                <TouchableOpacity
-                  style={styles.completePrimaryBtn}
-                  onPress={togglePlay}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="refresh" size={16} color="#140E0C" />
-                  <Text style={styles.completePrimaryText}>पुनः सुनें</Text>
-                </TouchableOpacity>
+                {onNextChapter && chapter < 18 ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.completePrimaryBtn}
+                      onPress={handleNextChapter}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.completePrimaryText}>अध्याय {chapter + 1} सुनें</Text>
+                      <Ionicons name="arrow-forward" size={16} color="#140E0C" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.completeGhostBtn}
+                      onPress={togglePlay}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="refresh" size={15} color="#FDE68A" />
+                      <Text style={styles.completeGhostText}>पुनः सुनें</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.completePrimaryBtn}
+                    onPress={togglePlay}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="refresh" size={16} color="#140E0C" />
+                    <Text style={styles.completePrimaryText}>पुनः सुनें</Text>
+                  </TouchableOpacity>
+                )}
                 {onSwitchToClassical && (
                   <TouchableOpacity
                     style={styles.completeGhostBtn}
@@ -673,7 +913,11 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
               <View style={styles.timeRow}>
                 <Text style={styles.timeText}>{formatTime(elapsedSec)}</Text>
                 <Text style={styles.segmentTinyLabel} numberOfLines={1}>
-                  {isPreparing ? 'वाणी तैयार हो रही है...' : currentSegment?.seqLabel || 'कथा प्रवाह'}
+                  {isPreparing
+                    ? 'वाणी तैयार हो रही है...'
+                    : networkSlowFallback
+                    ? 'नेटवर्क धीमा है — स्थानीय वाणी चालू'
+                    : currentSegment?.seqLabel || 'कथा प्रवाह'}
                 </Text>
                 <Text style={styles.timeText}>{formatTime(totalSec)}</Text>
               </View>
@@ -693,12 +937,14 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
                 <TouchableOpacity
                   style={[styles.playPauseBtn, isCompact && styles.playPauseBtnCompact]}
                   onPress={togglePlay}
-                  activeOpacity={0.85}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   accessibilityLabel={showPauseIcon ? 'विराम' : 'चलाएँ'}
                 >
                   <LinearGradient
                     colors={['#FDE68A', '#F59E0B']}
                     style={StyleSheet.absoluteFill}
+                    pointerEvents="none"
                   />
                   <Ionicons
                     name={showPauseIcon ? 'pause' : 'play'}
@@ -727,9 +973,11 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
+    ...StyleSheet.absoluteFillObject,
     width: '100%',
     height: '100%',
+    zIndex: 999,
+    elevation: 999,
     backgroundColor: '#080402',
   },
   videoStageBackdrop: {
@@ -737,6 +985,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#080402',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  videoFrame: {
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+  },
+  frameFeatherTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 36,
+  },
+  frameFeatherBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 36,
   },
   topEdgeGradient: {
     position: 'absolute',
@@ -753,7 +1020,10 @@ const styles = StyleSheet.create({
     height: '28%',
   },
   centerTapArea: {
-    flex: 1,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 5,
   },
 
   /* Top HUD */
@@ -765,12 +1035,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    zIndex: 10,
+    zIndex: 30,
+    elevation: 30,
   },
   hudIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(12, 7, 4, 0.55)',
     borderWidth: 1,
     borderColor: 'rgba(253, 230, 138, 0.35)',
@@ -801,7 +1072,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    zIndex: 10,
+    zIndex: 30,
+    elevation: 30,
   },
   controlsWrapper: {
     width: '100%',
@@ -944,6 +1216,9 @@ const styles = StyleSheet.create({
     color: '#140E0C',
   },
   completeGhostBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 14,

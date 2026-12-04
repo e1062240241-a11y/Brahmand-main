@@ -8,11 +8,13 @@
  * experience, with zero text blocks below it.
  */
 
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
+  Image,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +25,7 @@ import Animated, {
   withSequence,
   withTiming,
   Easing,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -30,7 +33,6 @@ import {
   StoryScene,
 } from '../types/gitaStory';
 import { useStoryStore } from '../store/useStoryStore';
-import { SafeVideoView, useSafeVideoPlayer, isPlayerValid } from './SafeVideoView';
 import { GITA_COSMIC_MEDIA } from '../constants/gitaCosmicMedia';
 
 interface GitaStoryViewProps {
@@ -45,7 +47,6 @@ interface GitaStoryViewProps {
 
 export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
   chapterData,
-  isPaused = false,
   onPlayScene,
 }) => {
   const { currentPlayingSceneId, isPlaying } = useStoryStore();
@@ -62,41 +63,6 @@ export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
     const computedHeight = Math.round(computedWidth / (4 / 5));
     return { stageWidth: computedWidth, stageHeight: computedHeight };
   }, [width, height, isCompact, isLandscape]);
-
-  const videoPlayer = useSafeVideoPlayer(
-    isPaused ? null : GITA_COSMIC_MEDIA.kathaPravahVideoLocal,
-    (player) => {
-      player.loop = true;
-      player.muted = true;
-      try {
-        player.play();
-      } catch {}
-    }
-  );
-
-  useEffect(() => {
-    if (!isPlayerValid(videoPlayer)) return;
-    try {
-      if (isPaused) {
-        videoPlayer.pause();
-      } else {
-        videoPlayer.play();
-      }
-    } catch {}
-    if (isPaused || typeof videoPlayer.addListener !== 'function') return;
-    const sub = videoPlayer.addListener('statusChange', (payload: any) => {
-      if (payload?.status === 'readyToPlay' && isPlayerValid(videoPlayer)) {
-        try {
-          videoPlayer.play();
-        } catch {}
-      }
-    });
-    return () => {
-      try {
-        sub?.remove?.();
-      } catch {}
-    };
-  }, [videoPlayer, isPaused]);
 
   const fullStoryScene: StoryScene = useMemo(() => ({
     scene_id: 'full',
@@ -132,6 +98,9 @@ export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
       -1,
       true
     );
+    return () => {
+      cancelAnimation(playPulse);
+    };
   }, [playPulse]);
 
   const haloAnimatedStyle = useAnimatedStyle(() => ({
@@ -139,17 +108,19 @@ export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
     opacity: 0.35 + (playPulse.value - 1) * 2.2,
   }));
 
+  const lastPressAtRef = useRef(0);
+  const triggerPlay = useCallback(() => {
+    const now = Date.now();
+    if (now - lastPressAtRef.current < 300) return;
+    lastPressAtRef.current = now;
+    if (onPlayScene) {
+      onPlayScene(fullStoryScene);
+    }
+  }, [onPlayScene, fullStoryScene]);
+
   return (
     <View style={[styles.container, { paddingHorizontal: isCompact ? 10 : 14 }]}>
-      <TouchableOpacity
-        activeOpacity={0.92}
-        onPress={() => {
-          if (onPlayScene) {
-            onPlayScene(fullStoryScene);
-          }
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={isAnyPlaying ? 'कथा रोकें' : 'कथा शुरू करें'}
+      <View
         style={[
           styles.heroKathaCard,
           {
@@ -158,21 +129,11 @@ export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
           },
         ]}
       >
-        <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-          <SafeVideoView
-            key="katha-pravah-hero-texture-video-v4"
-            player={videoPlayer}
-            source={GITA_COSMIC_MEDIA.kathaPravahVideoLocal}
-            posterSource={GITA_COSMIC_MEDIA.kathaPravahPosterLocal}
-            style={{ width: stageWidth, height: stageHeight, borderRadius: 22 }}
-            contentFit="contain"
-            surfaceType="textureView"
-            useExoShutter={true}
-            nativeControls={false}
-            allowsPictureInPicture={false}
-            playsInline
-          />
-        </View>
+        <Image
+          source={GITA_COSMIC_MEDIA.kathaPravahPosterLocal}
+          style={styles.posterFill}
+          resizeMode="cover"
+        />
 
         <LinearGradient
           colors={[
@@ -185,25 +146,45 @@ export const GitaStoryView: React.FC<GitaStoryViewProps> = ({
           pointerEvents="none"
         />
 
-        <View style={styles.heroKathaCenter}>
-          <View style={styles.heroPlayBtnWrapper}>
-            <Animated.View style={[styles.heroPlayBtnHalo, haloAnimatedStyle]} />
-            <LinearGradient
-              colors={['#FDE68A', '#F59E0B', '#D97706']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.heroPlayBtn}
+        <Pressable
+          style={StyleSheet.absoluteFillObject}
+          onPress={triggerPlay}
+          accessibilityRole="button"
+          accessibilityLabel={isAnyPlaying ? 'कथा रोकें' : 'कथा शुरू करें'}
+        />
+
+        <View style={styles.heroKathaCenter} pointerEvents="box-none">
+          <View style={styles.heroPlayBtnWrapper} pointerEvents="box-none">
+            <Animated.View
+              style={[styles.heroPlayBtnHalo, haloAnimatedStyle]}
+              pointerEvents="none"
+            />
+            <TouchableOpacity
+              activeOpacity={0.72}
+              onPress={triggerPlay}
+              hitSlop={{ top: 24, bottom: 24, left: 24, right: 24 }}
+              accessibilityRole="button"
+              accessibilityLabel={isAnyPlaying ? 'कथा रोकें' : 'कथा शुरू करें'}
+              style={styles.heroPlayBtnTouch}
             >
-              <Ionicons
-                name={isAnyPlaying ? 'pause' : 'play'}
-                size={32}
-                color="#140E0C"
-                style={isAnyPlaying ? undefined : { marginLeft: 4 }}
-              />
-            </LinearGradient>
+              <LinearGradient
+                colors={['#FDE68A', '#F59E0B', '#D97706']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.heroPlayBtn}
+                pointerEvents="none"
+              >
+                <Ionicons
+                  name={isAnyPlaying ? 'pause' : 'play'}
+                  size={32}
+                  color="#140E0C"
+                  style={isAnyPlaying ? undefined : { marginLeft: 4 }}
+                />
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
         </View>
-      </TouchableOpacity>
+      </View>
     </View>
   );
 };
@@ -233,9 +214,10 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 8,
   },
-  videoFill: {
+  posterFill: {
     ...StyleSheet.absoluteFillObject,
-    borderRadius: 22,
+    width: '100%',
+    height: '100%',
   },
   heroKathaCenter: {
     position: 'absolute',
@@ -275,5 +257,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 8,
     elevation: 6,
+  },
+  heroPlayBtnTouch: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 25,
+    elevation: 8,
   },
 });

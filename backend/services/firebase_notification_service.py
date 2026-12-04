@@ -1012,16 +1012,19 @@ class FirebaseNotificationService:
             except Exception as err:
                 logger.warning(f"Error checking 4-day limit for library_reminder: {err}")
 
-        # Set title, body and navigation route
+        # Set title, body and navigation route with Thought of the Day
+        from constants.daily_thoughts import get_thought_of_the_day
+        thought = get_thought_of_the_day()
+
         if book_name and str(book_name).strip():
             clean_book_name = str(book_name).strip()
             title = "🔖 Pick up your reading session"
-            body = f'"{clean_book_name}" is waiting for you in your library. Resume reading now and gain deeper insights!'
+            body = f'"{clean_book_name}" is waiting in your library. Thought of the Day: “{thought["en"]}”'
             route = target_route or "/library"
         else:
-            title = "✨ Unfold sacred wisdom today"
-            body = "Give some time to begin reading  Bhagvad Geeta!"
-            route = target_route or "/library"
+            title = f"✨ Thought of the Day · {thought['book_en']}"
+            body = f"“{thought['en']}” — Read in Brahmand Library"
+            route = target_route or thought["route"]
 
         notif_data = {
             "type": "library_reminder",

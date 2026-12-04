@@ -1,6 +1,7 @@
 """Engagement Scheduler Service for daily spiritual nudges & habit loops."""
 import logging
 from typing import Dict, Optional
+from constants.daily_thoughts import get_thought_of_the_day
 from services.push_notification_service import PushNotificationService
 
 logger = logging.getLogger(__name__)
@@ -13,11 +14,12 @@ class EngagementSchedulerService:
         user_language: str = "en",
         data: Optional[Dict[str, str]] = None,
     ) -> Optional[str]:
-        """Send daily time-based greeting & panchang nudge respecting user language."""
-        title_en = "Today's Panchang & Morning Thought ✨"
-        title_hi = "आज का पंचांग एवं शुभ विचार ✨"
-        body_en = "Start your day with auspicious tithis and morning darshan 🙏"
-        body_hi = "आज की शुभ तिथियों और दर्शन के साथ अपने दिन की शुरुआत करें 🙏"
+        """Send daily time-based Thought of the Day & panchang nudge respecting user language."""
+        thought = get_thought_of_the_day()
+        title_en = f"Thought of the Day · {thought['book_en']} ✨"
+        title_hi = f"आज का पावन विचार · {thought['book_hi']} ✨"
+        body_en = f"“{thought['en']}” — Start your day with auspicious Panchang & darshan 🙏"
+        body_hi = f"“{thought['hi']}” — आज की शुभ तिथियों और दर्शन के साथ दिन की शुरुआत करें 🙏"
 
         is_hi = user_language == "hi"
         title = title_hi if is_hi else title_en
@@ -26,6 +28,7 @@ class EngagementSchedulerService:
         payload = {
             "type": "daily_nudge",
             "target": "/panchang",
+            "thought_route": thought["route"],
             "title_en": title_en,
             "title_hi": title_hi,
             "body_en": body_en,

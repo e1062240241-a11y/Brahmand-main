@@ -605,10 +605,15 @@ function useNotificationResponseHandler() {
         return;
       }
 
-      // Handle Library reminder notification tap - navigate user directly to library screen
-      if (data.type === 'library_reminder') {
-        const targetRoute = data.route || '/library';
-        console.log(`[Push] Routing library_reminder tap to ${targetRoute}`);
+      // Handle Library, Scripture, and Thought of the Day notification taps
+      if (
+        data.type === 'library_reminder' ||
+        data.type === 'scripture_reminder' ||
+        data.type === 'thought_of_the_day' ||
+        data.type === 'daily_nudge'
+      ) {
+        const targetRoute = data.route || data.target || '/library';
+        console.log(`[Push] Routing ${data.type} tap to ${targetRoute}`);
         navigateOrQueue(targetRoute);
         return;
       }
@@ -1607,9 +1612,30 @@ export default function RootLayout() {
               key="library/bhagavad-gita-3d"
               name="library/bhagavad-gita-3d"
               options={{
-                animation: 'slide_from_bottom',
-                gestureDirection: 'vertical',
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
                 animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="library/mahabharata"
+              name="library/mahabharata"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+            <Stack.Screen
+              key="library/ramayan"
+              name="library/ramayan"
+              options={{
+                animation: Platform.OS === 'ios' ? 'ios_from_right' : 'slide_from_right',
+                animationMatchesGesture: true,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
               }}
             />
             {/* Other standard stack navigations will inherit default ios sliding */}

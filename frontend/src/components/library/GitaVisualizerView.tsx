@@ -61,6 +61,9 @@ export const GitaVisualizerView: React.FC<GitaVisualizerViewProps> = ({
     player.loop = true;
     player.muted = true;
     try {
+      player.audioMixingMode = 'mixWithOthers';
+    } catch (_e) {}
+    try {
       player.play();
     } catch (_e) {}
   });

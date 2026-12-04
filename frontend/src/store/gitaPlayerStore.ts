@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { gitaSpeechService } from '../services/gita-speech-service';
 
 export type GitaReciteMode = 'sanskrit' | 'hindi' | 'english' | 'both';
 
@@ -98,7 +99,7 @@ export const useGitaPlayerStore = create<GitaPlayerState>((set, get) => ({
       verseNum: data.verseNum,
       totalVerses: data.totalVerses || get().totalVerses,
       currentVerseText: data.text || get().currentVerseText,
-      currentVerseTranslation: data.translation || get().currentVerseTranslation,
+      currentVerseTranslation: data.translation !== undefined ? data.translation : '',
       currentSpokenText: data.initialSpokenText || fallbackFirstLine,
       currentSegmentIndex: 0,
       totalSegments: 1,
@@ -133,6 +134,9 @@ export const useGitaPlayerStore = create<GitaPlayerState>((set, get) => ({
 
   togglePlayPause: () => {
     const nextPlaying = !get().isPlaying;
+    if (!nextPlaying) {
+      gitaSpeechService.stop().catch(() => {});
+    }
     set({
       isPlaying: nextPlaying,
       requestAction: nextPlaying ? 'play' : 'pause',
@@ -148,6 +152,7 @@ export const useGitaPlayerStore = create<GitaPlayerState>((set, get) => ({
   },
 
   stop: () => {
+    gitaSpeechService.stop().catch(() => {});
     set({
       isPlaying: false,
       activeType: null,

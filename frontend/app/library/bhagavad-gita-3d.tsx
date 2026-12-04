@@ -9,14 +9,13 @@ import {
   ScrollView,
   ImageBackground,
   Image,
-  Modal,
   AppState,
   Platform,
   BackHandler,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useNavigation } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -35,7 +34,7 @@ import { useLibraryStore } from '../../src/store/libraryStore';
 import { useStoryStore } from '../../src/store/useStoryStore';
 import { GitaStoryView } from '../../src/components/GitaStoryView';
 import { StoryAudioPlayer } from '../../src/components/StoryAudioPlayer';
-import { loadBhagavadGitaChapter, loadBhagavadGitaStoryChapter, prefetchBhagavadGitaChapters, cleanupBhagavadGitaChapters } from '../../src/services/bhagavad-geeta-service';
+import { loadBhagavadGitaChapter, loadBhagavadGitaStoryChapter, getLocalBhagavadGitaChapter, getLocalBhagavadGitaStoryChapter, prefetchBhagavadGitaChapters, cleanupBhagavadGitaChapters, resolveVerseTranslations } from '../../src/services/bhagavad-geeta-service';
 import { useLanguageStore } from '../../src/utils/i18n';
 import { gitaSpeechService, SpeechLanguage } from '../../src/services/gita-speech-service';
 import { useGitaPlayerStore } from '../../src/store/gitaPlayerStore';
@@ -50,46 +49,6 @@ const bookmarkIconFilledImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/
 const BOOK_ID = 'bhagvad-geeta';
 const TOTAL_CHAPTERS = 18;
 
-const getTranslations = (translations: any) => {
-  if (!translations || typeof translations !== 'object') {
-    return { hindi: '', english: '' };
-  }
-  
-  // Hindi Translation keys
-  const hindiKeys = [
-    'swami tejomayananda', 'Swami Tejomayananda',
-    'swami ramsukhdas', 'Swami Ramsukhdas',
-    'sri harikrishnadas goenka', 'Sri Harikrishnadas Goenka',
-    'hindi', 'Hindi'
-  ];
-  let hindi = '';
-  for (const key of hindiKeys) {
-    if (typeof translations[key] === 'string' && translations[key].trim().length > 0) {
-      hindi = translations[key];
-      break;
-    }
-  }
-
-  // English Translation keys
-  const englishKeys = [
-    'swami adidevananda', 'Swami Adidevananda',
-    'swami gambirananda', 'Swami Gambirananda',
-    'swami sivananda', 'Swami Sivananda',
-    'dr. s. sankaranarayan', 'Dr. S. Sankaranarayan',
-    'shri purohit swami', 'Shri Purohit Swami',
-    'english', 'English'
-  ];
-  let english = '';
-  for (const key of englishKeys) {
-    if (typeof translations[key] === 'string' && translations[key].trim().length > 0) {
-      english = translations[key];
-      break;
-    }
-  }
-
-  return { hindi, english };
-};
-
 const getVerseTextForSpeech = (
   verse: any,
   mode: 'sanskrit' | 'hindi' | 'english' | 'both'
@@ -100,7 +59,7 @@ const getVerseTextForSpeech = (
   const rawShloka = speakerMatch ? rawText.replace(speakerMatch[0], '').trim() : rawText;
   const cleanSanskrit = rawShloka.replace(/\s*।।\s*\d+(?:\.\d+)?\s*।।\s*$/, '').trim();
 
-  const { hindi, english } = getTranslations(verse?.translations);
+  const { hindi, english } = resolveVerseTranslations(verse?.translations);
 
   if (mode === 'sanskrit') {
     return {
@@ -110,12 +69,12 @@ const getVerseTextForSpeech = (
   } else if (mode === 'hindi') {
     return {
       text: hindi || cleanSanskrit,
-      langType: 'hindi',
+      langType: hindi ? 'hindi' : 'sanskrit',
     };
   } else if (mode === 'english') {
     return {
       text: english || cleanSanskrit,
-      langType: 'english',
+      langType: english ? 'english' : 'sanskrit',
     };
   } else {
     // Both: authentic Sanskrit chanting first, followed smoothly by Hindi/English explanation
@@ -156,6 +115,7 @@ export default function BhagavadGita3DPage() {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const isCompact = screenWidth < 360;
   const router = useRouter();
+  const navigation = useNavigation();
   const [isOpened, setIsOpened] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
   const chapterScrollRef = useRef<ScrollView>(null);
@@ -183,16 +143,22 @@ export default function BhagavadGita3DPage() {
   const [progressTrackWidth, setProgressTrackWidth] = useState(0);
 
   const [loading, setLoading] = useState(false);
-  const [verses, setVerses] = useState<any[]>([]);
-  const [totalVerses, setTotalVerses] = useState(0);
+  const [verses, setVerses] = useState<any[]>(() => getLocalBhagavadGitaChapter(lastReadChapter || 1) || []);
+  const [totalVerses, setTotalVerses] = useState<number>(() => getLocalBhagavadGitaChapter(lastReadChapter || 1)?.length || 0);
   const [initialScrollRestored, setInitialScrollRestored] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(50);
+  const [visibleLimit, setVisibleLimit] = useState(12);
+  const fetchSeqRef = useRef(0);
+  const activeChapterRef = useRef(currentChapter);
+  activeChapterRef.current = currentChapter;
+  const pendingReciteChapterVerseRef = useRef<{ chapter: number; index: number } | null>(null);
   
   const isChapterBookmarked = bookmarks.some(b => b.chapter === currentChapter);
 
   // Cosmic Storyteller Mode ("मैं समय हूँ") State
   const { viewMode, setViewMode, isPlaying, setIsPlaying } = useStoryStore();
-  const [storyChapterData, setStoryChapterData] = useState<any | null>(null);
+  const [storyChapterData, setStoryChapterData] = useState<any | null>(() =>
+    getLocalBhagavadGitaStoryChapter(currentChapter)
+  );
   const [storyLoading, setStoryLoading] = useState(false);
   const [activeStoryScene, setActiveStoryScene] = useState<any | null>(null);
   const [activeCueMark, setActiveCueMark] = useState<string | null>(null);
@@ -204,10 +170,16 @@ export default function BhagavadGita3DPage() {
 
   useEffect(() => {
     let isCurrent = true;
-    setStoryLoading(true);
+    const localStory = getLocalBhagavadGitaStoryChapter(currentChapter);
+    if (localStory) {
+      setStoryChapterData(localStory);
+      setStoryLoading(false);
+    } else {
+      setStoryLoading(true);
+    }
     loadBhagavadGitaStoryChapter(currentChapter).then((data) => {
       if (isCurrent) {
-        setStoryChapterData(data);
+        if (data) setStoryChapterData(data);
         setStoryLoading(false);
       }
     });
@@ -264,12 +236,13 @@ export default function BhagavadGita3DPage() {
   const [isAudioPlayerVisible, setIsAudioPlayerVisible] = useState(false);
   const [reciteMode, setReciteMode] = useState<'sanskrit' | 'hindi' | 'english' | 'both'>('sanskrit');
   const [reciteSpeed, setReciteSpeed] = useState<number>(0.85); // 0.85 (Slow/Sacred), 1.0 (Normal), 1.15 (Fast)
-  const [continuousPlay, setContinuousPlay] = useState<boolean>(true);
+  const [continuousPlay, setContinuousPlay] = useState<boolean>(false);
 
   const versePositionsRef = useRef<Record<number, number>>({});
   const activeRecitingIndexRef = useRef<number | null>(null);
   const isRecitingRef = useRef<boolean>(false);
-  const continuousPlayRef = useRef<boolean>(true);
+  const reciteSessionRef = useRef<number>(0);
+  const continuousPlayRef = useRef<boolean>(false);
   const reciteModeRef = useRef<'sanskrit' | 'hindi' | 'english' | 'both'>('sanskrit');
   const reciteSpeedRef = useRef<number>(0.85);
   const versesRef = useRef<any[]>([]);
@@ -299,9 +272,11 @@ export default function BhagavadGita3DPage() {
   }, [verses]);
 
   const stopRecitation = useCallback(async () => {
-    await gitaSpeechService.stop();
+    const stopSeq = ++reciteSessionRef.current;
     setIsReciting(false);
     setActiveRecitingIndex(null);
+    await gitaSpeechService.stop();
+    if (reciteSessionRef.current !== stopSeq) return;
     useGitaPlayerStore.getState().stop();
   }, []);
 
@@ -321,21 +296,33 @@ export default function BhagavadGita3DPage() {
     const verse = verseList[targetIndex];
     const { text, secondaryText, langType } = getVerseTextForSpeech(verse, mode);
 
+    const sessionId = ++reciteSessionRef.current;
+    reciteModeRef.current = mode;
+    setReciteMode(mode);
     setActiveRecitingIndex(targetIndex);
     setIsReciting(true);
     setIsAudioPlayerVisible(true);
+    setVisibleLimit((prev) => (targetIndex >= prev ? targetIndex + 6 : prev));
 
-    // Auto-scroll to center the reciting verse
-    const posY = versePositionsRef.current[targetIndex];
-    if (typeof posY === 'number' && scrollViewRef.current) {
-      scrollViewRef.current.scrollTo({ y: Math.max(0, posY - 100), animated: true });
-    }
+    // Auto-scroll to center the reciting verse (with post-render fallbacks when newly mounted)
+    const scrollToVerse = () => {
+      const posY = versePositionsRef.current[targetIndex];
+      if (typeof posY === 'number' && scrollViewRef.current) {
+        scrollViewRef.current.scrollTo({ y: Math.max(0, posY - 100), animated: true });
+      }
+    };
+    scrollToVerse();
+    setTimeout(scrollToVerse, 120);
+    setTimeout(scrollToVerse, 350);
 
     const ch = Number(verse?.chapter) || currentChapter || 1;
     const v = Number(verse?.verse) || verse?.id || targetIndex + 1;
     const chMeta = GITA_CHAPTERS_META.find(m => m.num === ch);
 
-    useGitaPlayerStore.getState().setVerseData({
+    const playerStore = useGitaPlayerStore.getState();
+    playerStore.setReciteMode(mode);
+    playerStore.setReciteSpeed(speed);
+    playerStore.setVerseData({
       chapter: ch,
       chapterNameHi: chMeta?.nameHi,
       chapterNameEn: chMeta?.nameEn,
@@ -356,36 +343,38 @@ export default function BhagavadGita3DPage() {
       rate: speed,
       voiceGender: 'female',
       onSegmentChange: (segText, segIdx, totalSegs) => {
+        if (reciteSessionRef.current !== sessionId) return;
         useGitaPlayerStore.getState().setCurrentSpokenText(segText, segIdx, totalSegs);
       },
       onStart: () => {
+        if (reciteSessionRef.current !== sessionId) return;
         setIsReciting(true);
         useGitaPlayerStore.getState().setPlaying(true);
       },
       onDone: () => {
+        if (reciteSessionRef.current !== sessionId) return;
         if (!isRecitingRef.current) return;
         if (continuousPlayRef.current && targetIndex + 1 < versesRef.current.length) {
           // Pause 700ms between verses for natural meditative breathing
           setTimeout(() => {
-            if (isRecitingRef.current) {
+            if (isRecitingRef.current && reciteSessionRef.current === sessionId) {
               startRecitingVerse(targetIndex + 1, mode, speed);
             }
           }, 700);
         } else {
           setIsReciting(false);
-          setActiveRecitingIndex(null);
           useGitaPlayerStore.getState().setPlaying(false);
         }
       },
       onStopped: () => {
+        if (reciteSessionRef.current !== sessionId) return;
         setIsReciting(false);
-        setActiveRecitingIndex(null);
         useGitaPlayerStore.getState().setPlaying(false);
       },
       onError: (err) => {
+        if (reciteSessionRef.current !== sessionId) return;
         console.warn('Recitation error:', err);
         setIsReciting(false);
-        setActiveRecitingIndex(null);
         useGitaPlayerStore.getState().setPlaying(false);
       },
     });
@@ -393,6 +382,7 @@ export default function BhagavadGita3DPage() {
 
   const togglePlayPauseAudio = useCallback(() => {
     if (isReciting) {
+      reciteSessionRef.current += 1;
       gitaSpeechService.stop();
       setIsReciting(false);
       useGitaPlayerStore.getState().setPlaying(false);
@@ -402,7 +392,7 @@ export default function BhagavadGita3DPage() {
     }
   }, [isReciting, activeRecitingIndex, startRecitingVerse]);
 
-  // Handle remote actions from global floating player or visualizer
+  // Handle remote actions from global floating player
   const gitaRequestAction = useGitaPlayerStore((state) => state.requestAction);
   const clearGitaRequestAction = useGitaPlayerStore((state) => state.clearRequestAction);
 
@@ -413,6 +403,7 @@ export default function BhagavadGita3DPage() {
       const idx = activeRecitingIndex ?? 0;
       startRecitingVerse(idx);
     } else if (gitaRequestAction === 'pause') {
+      reciteSessionRef.current += 1;
       gitaSpeechService.stop();
       setIsReciting(false);
       useGitaPlayerStore.getState().setPlaying(false);
@@ -442,15 +433,15 @@ export default function BhagavadGita3DPage() {
   }, [isReciting, activeRecitingIndex, reciteMode, startRecitingVerse]);
 
   const cycleReciteMode = useCallback(() => {
-    setReciteMode((prev) => {
-      const modes: Array<'sanskrit' | 'hindi' | 'english' | 'both'> = ['sanskrit', 'hindi', 'english', 'both'];
-      const nextIdx = (modes.indexOf(prev) + 1) % modes.length;
-      const next = modes[nextIdx];
-      if (isReciting && activeRecitingIndex !== null) {
-        startRecitingVerse(activeRecitingIndex, next, reciteSpeed);
-      }
-      return next;
-    });
+    const modes: Array<'sanskrit' | 'hindi' | 'english' | 'both'> = ['sanskrit', 'hindi', 'english', 'both'];
+    const nextIdx = (modes.indexOf(reciteModeRef.current) + 1) % modes.length;
+    const next = modes[nextIdx];
+    reciteModeRef.current = next;
+    setReciteMode(next);
+    useGitaPlayerStore.getState().setReciteMode(next);
+    if (isReciting && activeRecitingIndex !== null) {
+      startRecitingVerse(activeRecitingIndex, next, reciteSpeed);
+    }
   }, [isReciting, activeRecitingIndex, reciteSpeed, startRecitingVerse]);
 
   const handleToggleBookmark = () => {
@@ -503,14 +494,30 @@ export default function BhagavadGita3DPage() {
   const currentMeta = GITA_CHAPTERS_META[currentChapter - 1] || GITA_CHAPTERS_META[0];
 
   const handleChapterChange = (chNum: number) => {
+    if (chNum === currentChapter) return;
     commitProgress();
-    stopRecitation();
+    pendingProgressRef.current = null;
+    if (isRecitingRef.current || activeRecitingIndexRef.current !== null || isAudioPlayerVisible) {
+      stopRecitation();
+    }
+    if (!pendingReciteChapterVerseRef.current || pendingReciteChapterVerseRef.current.chapter !== chNum) {
+      setIsAudioPlayerVisible(false);
+    }
+    versePositionsRef.current = {};
+    setScrollProgress(0);
     setActiveStoryScene(null);
     setActiveCueMark(null);
+    setActiveCueSceneId(null);
+    setPravahInitialSceneId(null);
+    const nextLocalStory = getLocalBhagavadGitaStoryChapter(chNum);
+    if (nextLocalStory) {
+      setStoryChapterData(nextLocalStory);
+      setStoryLoading(false);
+    }
     setCurrentChapter(chNum);
     setLastRead(BOOK_ID, chNum, 0, 0);
     setInitialScrollRestored(false);
-    setVisibleLimit(50);
+    setVisibleLimit(12);
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
 
     // Scroll chapter selector tab into view smoothly
@@ -520,14 +527,25 @@ export default function BhagavadGita3DPage() {
     }
   };
 
+  const closeKathaPravah = useCallback(() => {
+    setKathaPravahOpen(false);
+    setPravahInitialSceneId(null);
+    useStoryStore.getState().setKathaPravahOpen(false);
+    gitaSpeechService.stop().catch(() => {});
+    useStoryStore.getState().stopPlayback();
+  }, []);
+
   // Launch the immersive Katha Pravah narrator player (stops any classical recitation first)
   const openKathaPravah = (sceneId?: string | null) => {
-    stopRecitation();
+    if (isRecitingRef.current || activeRecitingIndexRef.current !== null || isAudioPlayerVisible) {
+      stopRecitation();
+    }
     setIsAudioPlayerVisible(false);
     setActiveStoryScene(null);
     setActiveCueMark(null);
     setActiveCueSceneId(null);
     setPravahInitialSceneId(sceneId ?? null);
+    useStoryStore.getState().setKathaPravahOpen(true);
     setKathaPravahOpen(true);
   };
 
@@ -540,36 +558,69 @@ export default function BhagavadGita3DPage() {
     });
   };
 
-  // Fetch chapter data from Backend with prefetching and memory cleanup
+  // Fetch chapter data cleanly: seed immediately from local JSON, then enrich from cache/CDN with stale-request guard
   const fetchChapterData = useCallback(async (chNum: number) => {
-    setLoading(true);
+    const seq = ++fetchSeqRef.current;
+    const localVerses = getLocalBhagavadGitaChapter(chNum);
+    const progressNow = useLibraryStore.getState().getBookProgress(BOOK_ID);
+    const isResuming = progressNow.chapterNum === chNum && (progressNow.lastReadScrollY || 0) > 0;
+    const pct = isResuming ? (progressNow.progressPercent || 0) : 0;
+
+    if (localVerses && localVerses.length > 0) {
+      setVerses(localVerses);
+      setTotalVerses(localVerses.length);
+      setVisibleLimit(isResuming ? Math.max(15, Math.ceil((pct / 100) * localVerses.length) + 12) : 15);
+      setLoading(false);
+    } else {
+      setVerses([]);
+      setTotalVerses(0);
+      setLoading(true);
+    }
+
     try {
       const loadedVerses = await loadBhagavadGitaChapter(chNum);
-      if (loadedVerses) {
+      if (fetchSeqRef.current !== seq || activeChapterRef.current !== chNum) return;
+      if (loadedVerses && loadedVerses.length > 0) {
         setVerses(loadedVerses);
         setTotalVerses(loadedVerses.length);
-        const progressNow = useLibraryStore.getState().getBookProgress(BOOK_ID);
-        const isResuming = progressNow.chapterNum === chNum;
-        const pct = isResuming ? (progressNow.progressPercent || 0) : 0;
-        const initialLimit = Math.max(50, Math.ceil((pct / 100) * loadedVerses.length) + 50);
-        setVisibleLimit(initialLimit);
-
-        // Memory & performance optimization: cleanup distant chapters & prefetch next
-        cleanupBhagavadGitaChapters(chNum);
-        if (chNum < TOTAL_CHAPTERS) {
-          prefetchBhagavadGitaChapters(chNum + 1);
+        if (isResuming) {
+          setVisibleLimit((prev) =>
+            Math.max(prev, Math.ceil((pct / 100) * loadedVerses.length) + 12)
+          );
         }
+
+        // Memory & performance optimization: defer cleanup & next-chapter prefetch off the active render frame
+        setTimeout(() => {
+          if (fetchSeqRef.current !== seq || activeChapterRef.current !== chNum) return;
+          cleanupBhagavadGitaChapters(chNum);
+          if (chNum < TOTAL_CHAPTERS) {
+            prefetchBhagavadGitaChapters(chNum + 1);
+          }
+        }, 600);
       }
     } catch (error) {
-      console.error('Failed to fetch chapter:', error);
+      if (fetchSeqRef.current === seq) {
+        console.error('Failed to fetch chapter:', error);
+      }
     } finally {
-      setLoading(false);
+      if (fetchSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchChapterData(currentChapter);
   }, [currentChapter, fetchChapterData]);
+
+  useEffect(() => {
+    const pending = pendingReciteChapterVerseRef.current;
+    if (!pending || pending.chapter !== currentChapter || verses.length === 0) return;
+    pendingReciteChapterVerseRef.current = null;
+    const targetIdx = Math.min(Math.max(0, pending.index), verses.length - 1);
+    versesRef.current = verses;
+    startRecitingVerse(targetIdx);
+  }, [currentChapter, verses, startRecitingVerse]);
 
   // Restore scroll position after loaded
   useEffect(() => {
@@ -585,12 +636,32 @@ export default function BhagavadGita3DPage() {
 
   // Animation values
 
-  // Flush pending DB writes on unmount (allow recitation to continue across all pages)
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Stop active audio/timers and flush pending DB writes on unmount
   useEffect(() => {
     return () => {
+      if (openTimerRef.current) {
+        clearTimeout(openTimerRef.current);
+        openTimerRef.current = null;
+      }
       commitProgress();
+      reciteSessionRef.current += 1;
+      gitaSpeechService.stop().catch(() => {});
+      useGitaPlayerStore.getState().stop();
+      useStoryStore.getState().setKathaPravahOpen(false);
+      useStoryStore.getState().stopPlayback();
     };
   }, []);
+
+  // Prevent iOS edge swipe-back from popping the whole Gita screen while an overlay/modal is open
+  useEffect(() => {
+    if (typeof (navigation as any)?.setOptions === 'function') {
+      (navigation as any).setOptions({
+        gestureEnabled: !kathaPravahOpen && !showChapterIndex && !showBookmarksMenu,
+      });
+    }
+  }, [navigation, kathaPravahOpen, showChapterIndex, showBookmarksMenu]);
 
   const floatingY = useSharedValue(0);
   const openProgress = useSharedValue(0);
@@ -628,11 +699,11 @@ export default function BhagavadGita3DPage() {
   }, []);
 
   useEffect(() => {
-    StatusBar.setBarStyle(nightMode ? 'light-content' : 'dark-content');
-  }, [nightMode]);
+    StatusBar.setBarStyle(kathaPravahOpen || nightMode ? 'light-content' : 'dark-content');
+  }, [kathaPravahOpen, nightMode]);
 
   const handleOpenBook = () => {
-    if (isOpened) return;
+    if (isOpened || openTimerRef.current) return;
     
     // Stop floating smoothly
     floatingY.value = withTiming(0, { duration: 300 });
@@ -648,77 +719,64 @@ export default function BhagavadGita3DPage() {
       easing: Easing.bezier(0.25, 1, 0.5, 1),
     });
 
-    setTimeout(() => {
+    openTimerRef.current = setTimeout(() => {
+      openTimerRef.current = null;
       setIsOpened(true);
     }, 1200);
   };
 
-  const handleCloseBook = useCallback(() => {
-    openProgress.value = withTiming(0, { duration: 500 });
-    floatingY.value = withRepeat(
-      withSequence(
-        withTiming(-8, { duration: 2500, easing: Easing.inOut(Easing.ease) }),
-        withTiming(8, { duration: 2500, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      true
-    );
-    setIsOpened(false);
-  }, [openProgress, floatingY]);
+  const navigateExit = useCallback(() => {
+    if (openTimerRef.current) {
+      clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    commitProgress();
+    stopRecitation();
+    useStoryStore.getState().stopPlayback();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/home');
+    }
+  }, [router, stopRecitation]);
 
   const handleHeaderBack = useCallback(() => {
     if (kathaPravahOpen) {
-      setKathaPravahOpen(false);
+      closeKathaPravah();
+      return;
+    }
+    if (showBookmarksMenu) {
+      setShowBookmarksMenu(false);
       return;
     }
     if (showChapterIndex) {
       setShowChapterIndex(false);
       return;
     }
-    if (viewMode === 'story') {
-      setViewMode('classical');
-      return;
-    }
-    if (isOpened) {
-      handleCloseBook();
-      return;
-    }
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/(tabs)/home');
-    }
-  }, [kathaPravahOpen, showChapterIndex, viewMode, isOpened, handleCloseBook, router]);
+    navigateExit();
+  }, [kathaPravahOpen, showBookmarksMenu, showChapterIndex, closeKathaPravah, navigateExit]);
 
   useEffect(() => {
     const onBackPress = () => {
       if (kathaPravahOpen) {
-        setKathaPravahOpen(false);
+        closeKathaPravah();
+        return true;
+      }
+      if (showBookmarksMenu) {
+        setShowBookmarksMenu(false);
         return true;
       }
       if (showChapterIndex) {
         setShowChapterIndex(false);
         return true;
       }
-      if (viewMode === 'story') {
-        setViewMode('classical');
-        return true;
-      }
-      if (isOpened) {
-        handleCloseBook();
-        return true;
-      }
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/(tabs)/home');
-      }
+      navigateExit();
       return true;
     };
 
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [kathaPravahOpen, showChapterIndex, viewMode, isOpened, handleCloseBook, router]);
+  }, [kathaPravahOpen, showBookmarksMenu, showChapterIndex, closeKathaPravah, navigateExit]);
 
   const bookAnimatedStyle = useAnimatedStyle(() => {
     const rotateY = interpolate(openProgress.value, [0, 1], [0, -110]);
@@ -809,6 +867,7 @@ export default function BhagavadGita3DPage() {
         </LinearGradient>
       ) : (
         <View
+          pointerEvents={kathaPravahOpen ? 'none' : 'auto'}
           style={{
             flex: 1,
             display: kathaPravahOpen ? 'none' : 'flex',
@@ -1021,38 +1080,26 @@ export default function BhagavadGita3DPage() {
               </View>
             )}
 
-            <ScrollView
-            ref={scrollViewRef}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.scrollContent,
-              {
-                paddingHorizontal: viewMode === 'story' ? 0 : (isCompact ? 12 : 18),
-                paddingTop: viewMode === 'story' ? 6 : 16,
-                paddingBottom: insets.bottom + 90,
-                flexGrow: viewMode === 'story' ? 1 : undefined,
-                justifyContent: viewMode === 'story' ? 'center' : undefined,
-                maxWidth: 740,
-                width: '100%',
-                alignSelf: 'center',
-              },
-            ]}
-            onScroll={handleScroll}
-            onScrollEndDrag={commitProgress}
-            onMomentumScrollEnd={commitProgress}
-            scrollEventThrottle={16}
-            onContentSizeChange={(_, h) => setContentHeight(h)}
-            onLayout={(e) => setLayoutHeight(e.nativeEvent.layout.height)}
-          >
             {viewMode === 'story' ? (
-              storyLoading && !storyChapterData ? (
-                <View style={styles.loadingContainer}>
-                  <Text style={[styles.loadingText, { color: '#F59E0B' }]}>
-                    काल-कथा प्रस्तुत हो रही है... ✨
-                  </Text>
-                </View>
-              ) : storyChapterData ? (
-                !kathaPravahOpen ? (
+              <View
+                style={{
+                  flex: 1,
+                  paddingTop: 6,
+                  paddingBottom: insets.bottom + 72,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  maxWidth: 740,
+                  width: '100%',
+                  alignSelf: 'center',
+                }}
+              >
+                {storyLoading && !storyChapterData ? (
+                  <View style={styles.loadingContainer}>
+                    <Text style={[styles.loadingText, { color: '#F59E0B' }]}>
+                      काल-कथा प्रस्तुत हो रही है... ✨
+                    </Text>
+                  </View>
+                ) : storyChapterData ? (
                   <GitaStoryView
                     chapterData={storyChapterData}
                     nightMode
@@ -1067,15 +1114,37 @@ export default function BhagavadGita3DPage() {
                       setViewMode('classical');
                     }}
                   />
-                ) : null
-              ) : (
-                <View style={styles.loadingContainer}>
-                  <Text style={[styles.loadingText, styles.loadingTextNight]}>
-                    इस अध्याय की कथा अभी उपलब्ध नहीं है।
-                  </Text>
-                </View>
-              )
+                ) : (
+                  <View style={styles.loadingContainer}>
+                    <Text style={[styles.loadingText, styles.loadingTextNight]}>
+                      इस अध्याय की कथा अभी उपलब्ध नहीं है।
+                    </Text>
+                  </View>
+                )}
+              </View>
             ) : (
+            <ScrollView
+            ref={scrollViewRef}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.scrollContent,
+              {
+                paddingHorizontal: isCompact ? 12 : 18,
+                paddingTop: 16,
+                paddingBottom: insets.bottom + 90,
+                maxWidth: 740,
+                width: '100%',
+                alignSelf: 'center',
+              },
+            ]}
+            onScroll={handleScroll}
+            onScrollEndDrag={commitProgress}
+            onMomentumScrollEnd={commitProgress}
+            scrollEventThrottle={16}
+            onContentSizeChange={(_, h) => setContentHeight(h)}
+            onLayout={(e) => setLayoutHeight(e.nativeEvent.layout.height)}
+          >
               <>
                 {/* Chapter Intro Banner */}
                 <View style={styles.chapterIntroBanner}>
@@ -1123,10 +1192,10 @@ export default function BhagavadGita3DPage() {
                       }}
                       isPlayingAudio={activeRecitingIndex === index && isReciting}
                       onToggleAudio={(type) => {
-                        if (activeRecitingIndex === index && isReciting) {
+                        if (activeRecitingIndex === index && isReciting && (!type || type === reciteModeRef.current)) {
                           stopRecitation();
                         } else {
-                          startRecitingVerse(index, type || reciteMode);
+                          startRecitingVerse(index, type || reciteModeRef.current);
                         }
                       }}
                       onLayout={(event) => {
@@ -1136,10 +1205,8 @@ export default function BhagavadGita3DPage() {
                   ))
                 )}
               </>
-            )}
 
-            {/* Chapter Footer Navigation (hidden in Katha Pravah mode so no text appears below) */}
-            {viewMode !== 'story' && (
+            {/* Chapter Footer Navigation */}
             <View
               style={styles.chapterFooterNav}
             >
@@ -1169,8 +1236,8 @@ export default function BhagavadGita3DPage() {
                 </TouchableOpacity>
               ) : <View style={{ width: 120 }} />}
             </View>
-            )}
           </ScrollView>
+            )}
           </View>
 
           {/* ── Floating Sacred Audio Recitation Bar ── */}
@@ -1193,8 +1260,8 @@ export default function BhagavadGita3DPage() {
                 </View>
                 <View style={styles.audioBarTextCol}>
                   <Text numberOfLines={1} style={[styles.audioBarTitle, nightMode && styles.audioBarTitleNight]}>
-                    {activeRecitingIndex !== null
-                      ? `श्लोक ${convertToHindiNumerals((verses[activeRecitingIndex]?.verse) || activeRecitingIndex + 1)} / ${convertToHindiNumerals(totalVerses || verses.length)}`
+                    {verses.length > 0
+                      ? `श्लोक ${convertToHindiNumerals((verses[activeRecitingIndex ?? 0]?.verse) || (activeRecitingIndex ?? 0) + 1)} / ${convertToHindiNumerals(totalVerses || verses.length)}`
                       : 'पाठ तैयार है'}
                   </Text>
                   <Text numberOfLines={1} style={[styles.audioBarModeLabel, nightMode && styles.audioBarModeLabelNight]}>
@@ -1241,14 +1308,34 @@ export default function BhagavadGita3DPage() {
                 {/* Next Verse */}
                 <TouchableOpacity
                   style={styles.audioControlBtn}
-                  disabled={activeRecitingIndex === null || activeRecitingIndex >= verses.length - 1}
-                  onPress={() => activeRecitingIndex !== null && activeRecitingIndex < verses.length - 1 && startRecitingVerse(activeRecitingIndex + 1)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  disabled={
+                    verses.length === 0 ||
+                    ((activeRecitingIndex ?? 0) >= verses.length - 1 && currentChapter >= TOTAL_CHAPTERS)
+                  }
+                  onPress={() => {
+                    if (verses.length === 0) return;
+                    const curIdx = activeRecitingIndex ?? 0;
+                    if (curIdx < verses.length - 1) {
+                      startRecitingVerse(curIdx + 1);
+                    } else if (currentChapter < TOTAL_CHAPTERS) {
+                      const nextCh = currentChapter + 1;
+                      pendingReciteChapterVerseRef.current = { chapter: nextCh, index: 0 };
+                      handleChapterChange(nextCh);
+                    }
+                  }}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
                   <Ionicons
                     name="play-skip-forward"
                     size={16}
-                    color={(activeRecitingIndex === null || activeRecitingIndex >= verses.length - 1) ? '#D0C2AF' : (nightMode ? '#E8D5C4' : '#743B27')}
+                    color={
+                      verses.length === 0 ||
+                      ((activeRecitingIndex ?? 0) >= verses.length - 1 && currentChapter >= TOTAL_CHAPTERS)
+                        ? '#D0C2AF'
+                        : nightMode
+                        ? '#E8D5C4'
+                        : '#743B27'
+                    }
                   />
                 </TouchableOpacity>
               </View>
@@ -1454,24 +1541,33 @@ export default function BhagavadGita3DPage() {
         </View>
       )}
 
-      {/* ── Full-screen Katha Pravah Narrator Player (fresh mount per open) ── */}
+      {/* ── Full-screen Katha Pravah Narrator Player (explicit full-screen overlay prevents partial-height split layouts) ── */}
       {kathaPravahOpen && (
-        <KathaPravahPlayer
-          visible={kathaPravahOpen}
-          chapter={currentChapter}
-          chapterData={storyChapterData}
-          initialSceneId={pravahInitialSceneId}
-          onClose={() => setKathaPravahOpen(false)}
-          onSwitchToClassical={() => {
-            setKathaPravahOpen(false);
-            setViewMode('classical');
-          }}
-        />
+        <View style={[styles.kathaPravahOverlay, { width: screenWidth, height: screenHeight }]}>
+          <KathaPravahPlayer
+            key="katha-pravah-player"
+            visible={kathaPravahOpen}
+            chapter={currentChapter}
+            chapterData={storyChapterData}
+            initialSceneId={pravahInitialSceneId}
+            onClose={closeKathaPravah}
+            onNextChapter={
+              currentChapter < TOTAL_CHAPTERS
+                ? () => handleChapterChange(currentChapter + 1)
+                : undefined
+            }
+            onSwitchToClassical={() => {
+              closeKathaPravah();
+              setViewMode('classical');
+            }}
+          />
+        </View>
       )}
 
-      {/* ── Chapter Index / Table of Contents Modal ── */}
-      <Modal visible={showChapterIndex} transparent animationType="slide">
+      {/* ── Chapter Index / Table of Contents In-Tree Sheet (avoids iOS Modal dismiss freeze on chapter switch) ── */}
+      {showChapterIndex && (
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowChapterIndex(false)} />
           <View style={[styles.modalContent, nightMode && styles.modalContentNight]}>
             <View style={styles.modalHeader}>
               <View>
@@ -1528,11 +1624,12 @@ export default function BhagavadGita3DPage() {
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      )}
 
-      {/* ── Saved Bookmarks Modal ── */}
-      <Modal visible={showBookmarksMenu} transparent animationType="slide">
+      {/* ── Saved Bookmarks In-Tree Sheet ── */}
+      {showBookmarksMenu && (
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowBookmarksMenu(false)} />
           <View style={[styles.modalContent, nightMode && styles.modalContentNight]}>
             <View style={styles.modalHeader}>
               <View>
@@ -1587,7 +1684,7 @@ export default function BhagavadGita3DPage() {
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      )}
     </View>
   );
 }
@@ -1599,6 +1696,14 @@ const styles = StyleSheet.create({
   },
   rootNight: {
     backgroundColor: '#140E0C',
+  },
+  kathaPravahOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+    zIndex: 9999,
+    elevation: 9999,
+    backgroundColor: '#080402',
   },
 
   /* 3D Cover Screen */
@@ -2041,7 +2146,9 @@ const styles = StyleSheet.create({
 
   /* Modals */
   modalOverlay: {
-    flex: 1,
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 900,
+    elevation: 900,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
     justifyContent: 'flex-end',
   },

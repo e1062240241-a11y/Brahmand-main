@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useKathaPlayerStore } from '../../store/kathaPlayerStore';
+import { useStoryStore } from '../../store/useStoryStore';
 
 const shamikPathakCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/shamik_pathak_ji.webp' };
 const MINI_BARS_COUNT = 5;
@@ -83,8 +84,9 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
   const isPlaying = useKathaPlayerStore((state) => state.isPlaying);
   const togglePlayPause = useKathaPlayerStore((state) => state.togglePlayPause);
   const stop = useKathaPlayerStore((state) => state.stop);
+  const kathaPravahOpen = useStoryStore((state) => state.kathaPravahOpen);
 
-  // If no episode is playing or user is already on the full Katha screen, don't show floating bar
+  // If no episode is playing or user is already on the full Katha screen / Katha Pravah overlay, don't show floating bar
   const isInsideKathaScreen = pathname?.includes('/library/katha') || pathname === 'library/katha';
 
   // Check if current route is one of the main tab screens
@@ -121,7 +123,7 @@ export const GlobalKathaFloatingPlayer: React.FC = () => {
     opacity: isPlaying ? 0.7 : 0.2,
   }));
 
-  if (!activeEpisode || isInsideKathaScreen) {
+  if (!activeEpisode || isInsideKathaScreen || kathaPravahOpen) {
     return null;
   }
 

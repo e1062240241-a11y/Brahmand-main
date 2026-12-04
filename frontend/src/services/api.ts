@@ -1685,14 +1685,44 @@ export const getBhagavadGitaChapter = (chapterNumber: number = 1) =>
 export const getRamcharitmanasKand = (kandNumber: number = 1) =>
   api.get(`/library/ramcharitmanas/chapter/${kandNumber}`);
 
+export const translateRamcharitmanasBatch = (
+  kandNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/ramcharitmanas/translations`,
+    { kand: kandNumber, items },
+    { timeout: 45000 },
+  );
+
 export const getAtharvavedChapter = (chapterNumber: number = 1) =>
   api.get(`/library/atharvaved/chapter/${chapterNumber}`);
 
 export const getRamayanChapter = (chapterNumber: number = 1) =>
   api.get(`/library/ramayan/chapter/${chapterNumber}`);
 
+export const translateRamayanBatch = (
+  kaandaNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/ramayan/translations`,
+    { kaanda: kaandaNumber, items },
+    { timeout: 45000 },
+  );
+
 export const getRigvedaChapter = (chapterNumber: number = 1) =>
   api.get(`/library/rigveda/chapter/${chapterNumber}`);
+
+export const translateRigvedaBatch = (
+  mandalaNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/rigveda/translations`,
+    { mandala: mandalaNumber, items },
+    { timeout: 45000 },
+  );
 
 export const getYajurvedaChapter = (chapterNumber: number = 1) =>
   api.get(`/library/yajurveda/chapter/${chapterNumber}`);
@@ -1700,8 +1730,28 @@ export const getYajurvedaChapter = (chapterNumber: number = 1) =>
 export const getMahabharataBook = (bookNumber: number = 1) =>
   api.get(`/library/mahabharata/book/${bookNumber}`);
 
+export const translateMahabharataBatch = (
+  bookNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/mahabharata/translations`,
+    { book: bookNumber, items },
+    { timeout: 45000 },
+  );
+
 export const getUpanishadsChapter = (chapterNumber: number = 1) =>
   api.get(`/library/upanishads/chapter/${chapterNumber}`);
+
+export const translateUpanishadsBatch = (
+  chapterNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/upanishads/translations`,
+    { chapter: chapterNumber, items },
+    { timeout: 45000 },
+  );
 
 // Community APIs
 export const getCommunities = () => api.get("/communities");

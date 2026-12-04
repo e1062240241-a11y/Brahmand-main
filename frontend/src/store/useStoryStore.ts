@@ -20,6 +20,7 @@ export interface StoryState {
   tanpuraVolume: number;
   currentPlayingSceneId: string | null;
   isPlaying: boolean;
+  kathaPravahOpen: boolean;
 
   // Actions
   setViewMode: (mode: StoryViewMode) => void;
@@ -29,6 +30,7 @@ export interface StoryState {
   setTanpuraVolume: (volume: number) => void;
   setCurrentPlayingSceneId: (sceneId: string | null) => void;
   setIsPlaying: (isPlaying: boolean) => void;
+  setKathaPravahOpen: (open: boolean) => void;
   setPlaybackState: (sceneId: string | null, isPlaying: boolean) => void;
   stopPlayback: () => void;
 }
@@ -89,6 +91,7 @@ export const useStoryStore = create<StoryState>()(
       tanpuraVolume: STORY_AUDIO_DEFAULTS.ambientDroneVolume,
       currentPlayingSceneId: null,
       isPlaying: false,
+      kathaPravahOpen: false,
 
       // Actions
       setViewMode: (mode: StoryViewMode) => set({ viewMode: mode }),
@@ -114,6 +117,8 @@ export const useStoryStore = create<StoryState>()(
         set({ currentPlayingSceneId: sceneId }),
 
       setIsPlaying: (isPlaying: boolean) => set({ isPlaying }),
+
+      setKathaPravahOpen: (open: boolean) => set({ kathaPravahOpen: open }),
 
       setPlaybackState: (sceneId: string | null, isPlaying: boolean) =>
         set({
