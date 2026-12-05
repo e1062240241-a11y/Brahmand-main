@@ -12316,24 +12316,28 @@ async def preview_reengagement_campaign_user(
 
 def sanitize_krishna_response(response_text: str) -> str:
     """
-    Hard firewall to strip out any English word-by-word meanings or commentary 
-    that might have leaked from the LLM or RAG context.
+    Strip leaked word-by-word English glosses or commentary artifacts
+    while preserving clean Hinglish responses and Devanagari Sanskrit/Arth.
     """
-    # 1. Remove blocks that look like "Word, English; is word, English;"
-    response_text = re.sub(r'[A-Za-z]+,\s*[A-Za-z]+;\s*(is|are|by|the|of|and)\s+[A-Za-z]+', '[REMOVED ENGLISH MEANING]', response_text, flags=re.IGNORECASE)
-    
-    # 2. Remove random English commentary questions like "In what form?" or "Why?"
-    response_text = re.sub(r'(In what form\?.*?)(?=\n\n|Sadaiv|Main hoon na|Jai Shri Krishna)', '', response_text, flags=re.IGNORECASE | re.DOTALL)
-    response_text = re.sub(r'(Again, having what.*?)(?=\n\n|Sadaiv|Main hoon na|Jai Shri Krishna)', '', response_text, flags=re.IGNORECASE | re.DOTALL)
-    
-    # 3. Ensure "Bhaavarth:" or "Arth:" is not followed by a long English block
     response_text = re.sub(
-        r'(Bhaavarth:|Arth:)\s*[A-Za-z]{4,}.*?(?=\n\n|Sadaiv|Main hoon na|Jai Shri Krishna)',
-        'Arth: Bhagwan Krishna is shlok mein gahre gyaan aur margdarshan ki baat kar rahe hain.',
+        r'[A-Za-z]+,\s*[A-Za-z]+;\s*(?:is|are|by|the|of|and)\s+[A-Za-z]+',
+        '',
         response_text,
-        flags=re.IGNORECASE | re.DOTALL
+        flags=re.IGNORECASE,
     )
-    
+    response_text = re.sub(
+        r'(In what form\?.*?)(?=\n\n|Sadaiv|Main hoon na|Jai Shri Krishna)',
+        '',
+        response_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    response_text = re.sub(
+        r'(Again, having what.*?)(?=\n\n|Sadaiv|Main hoon na|Jai Shri Krishna)',
+        '',
+        response_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    response_text = re.sub(r'\n{3,}', '\n\n', response_text)
     return response_text.strip()
 
 def _get_chat_doc_id(user_id: str, chat_id: str = "slot_1") -> str:
@@ -12531,10 +12535,38 @@ Speak like a wise charioteer (Sarathi) guiding the user out of chaos. Provide cl
             summaries_context = "\n".join([f"- {s}" for s in history_summaries])
             system_prompt = system_prompt + f"\n\nUSER HISTORY & LONG-TERM MEMORY (Summary of past interactions):\n{summaries_context}\nUse this past context to maintain consistency in your relationship and wisdom with the user."
 
+        # Inject grounded Gita RAG context BEFORE calling LLM
+        from services.krishna_rag_service import retrieve_relevant_shlokas_async, build_rag_context
+        from utils.krishna_gita_db import get_gita_solution, replace_gita_references, _extract_recent_shloka_refs
+
+        recent_refs = _extract_recent_shloka_refs(db_messages)
+        rag_shlokas = []
+        if latest_user_msg:
+            try:
+                rag_shlokas = await retrieve_relevant_shlokas_async(
+                    latest_user_msg, top_k=3, exclude_refs=recent_refs
+                )
+                rag_ctx = build_rag_context(rag_shlokas)
+                if rag_ctx:
+                    system_prompt = system_prompt + f"\n\n{rag_ctx}"
+            except Exception as rag_ctx_err:
+                logger.warning("[Krishna-Chat] RAG context build warning: %s", rag_ctx_err)
+
+        # Ensure LLM receives recent history AND the latest user message
+        llm_messages = list(messages) if messages else list(db_messages)
+        if latest_user_msg and (
+            not llm_messages
+            or llm_messages[-1].get("role") != "user"
+            or llm_messages[-1].get("content") != latest_user_msg
+        ):
+            llm_messages.append({"role": "user", "content": latest_user_msg})
+
         async def _call_groq_primary(messages_list: list, sys_prompt: str, model_name: str = None) -> str:
             groq_key = os.environ.get("GROQ_API_KEY")
             if not groq_key:
                 raise ValueError("GROQ_API_KEY not set")
+            if getattr(app.state, "groq_disabled_reason", None):
+                raise RuntimeError(app.state.groq_disabled_reason)
 
             model_to_use = model_name or os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
@@ -12566,8 +12598,10 @@ Speak like a wise charioteer (Sarathi) guiding the user out of chaos. Provide cl
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers=headers,
                     json=payload,
-                    timeout=30
+                    timeout=15
                 )
+                if resp.status_code in (401, 402, 403):
+                    app.state.groq_disabled_reason = f"HTTP {resp.status_code}"
                 resp.raise_for_status()
                 res_data = resp.json()
                 return res_data.get("choices", [{}])[0].get("message", {}).get("content", "")
@@ -12576,53 +12610,29 @@ Speak like a wise charioteer (Sarathi) guiding the user out of chaos. Provide cl
 
         assistant_reply = None
 
-        # Step 1: Primary - Independent Groq API Call
+        # Step 1: Primary - Groq API Call with grounded gita/gita RAG context
         try:
             logger.info("[Krishna-Chat] Calling primary Groq API...")
-            assistant_reply = await _call_groq_primary(db_messages, system_prompt)
+            assistant_reply = await _call_groq_primary(llm_messages, system_prompt)
             if assistant_reply and len(assistant_reply.strip()) > 0:
                 logger.info("[Krishna-Chat] Primary Groq API responded successfully!")
         except Exception as groq_err:
-            logger.warning("[Krishna-Chat] Groq API call failed (%s). Activating independent ChromaDB/Gita DB fallback...", groq_err)
+            logger.warning("[Krishna-Chat] Groq API call failed (%s). Using gita/gita grounded response engine...", groq_err)
 
-        # Step 2: Fallback - Independent ChromaDB / Gita DB Fallback (No extra Groq/Gemini API calls)
+        # Step 2: Intelligent gita/gita + persona grounded Krishna response (when LLM unavailable)
         if not assistant_reply:
             try:
-                from services.krishna_rag_service import retrieve_relevant_shlokas
-                shlokas = retrieve_relevant_shlokas(latest_user_msg, top_k=1)
-                if shlokas and len(shlokas) > 0:
-                    # PONYTAIL FIX: Fetch clean Hindi translation instead of raw English fallback
-                    from utils.krishna_gita_db import get_shloka_details
-
-                    shloka_data = shlokas[0]
-                    ch = shloka_data.get("chapter", "")
-                    v = shloka_data.get("verse", "")
-                    txt = shloka_data.get("text", "")
-
-                    # Get clean Hindi/Devanagari arth
-                    shloka_details = get_shloka_details(int(ch), int(v))
-                    clean_arth = shloka_details.get("hindi_translation", "Is shlok mein Bhagwan Krishna gahre gyaan aur margdarshan ki baat kar rahe hain.")
-
-                    assistant_reply = (
-                        f"Arre mere bhakta, Bhagavad Gita (Adhyay {ch}, Shlok {v}) mein kaha gaya hai:\n\n"
-                        f"\"{txt}\"\n\n"
-                        f"Arth: {clean_arth}\n\n"
-                        f"Sadaiv dharma aur karma ke maarg par chalo. Jai Shri Krishna! 🙏"
-                    )
-            except Exception as rag_err:
-                logger.warning("[Krishna-Chat] ChromaDB RAG fallback attempt failed: %s", rag_err)
-
-        if not assistant_reply:
-            try:
-                from utils.krishna_gita_db import get_gita_solution
-                sol = get_gita_solution(latest_user_msg)
-                assistant_reply = sol.get("response", "Arre mere bhakta, tumhaare mann ke is chintan ko main samajh raha hoon. Chalo, hum jeevan aur aatm-gyaan ke maarg par baatein karte hain. Jai Shri Krishna! 🙏")
+                sol = get_gita_solution(
+                    latest_user_msg,
+                    mood=profile.get("mood", "Neutral"),
+                    history_messages=db_messages,
+                )
+                assistant_reply = sol.get("response", "Hey mere bhakta! Main tumhari baat sun raha hoon. Jai Shri Krishna! 🙏")
             except Exception as fallback_err:
-                logger.error("[Krishna-Chat] Fallback retrieval failed: %s", fallback_err)
-                assistant_reply = "Arre mere bhakta, tumhaare mann ke is chintan ko main samajh raha hoon. Chalo, hum jeevan aur aatm-gyaan ke maarg par baatein karte hain. Jai Shri Krishna! 🙏"
-            
+                logger.error("[Krishna-Chat] Gita solution fallback failed: %s", fallback_err)
+                assistant_reply = "Hey mere bhakta! Main tumhari baat sun raha hoon. Main hoon na! Jai Shri Krishna! 🙏"
+
         # Apply regex shloka replacement for any dynamic shloka references
-        from utils.krishna_gita_db import replace_gita_references
         assistant_reply = replace_gita_references(assistant_reply)
 
         # PONYTAIL FIX: Sanitize response before saving to Firestore or returning to client

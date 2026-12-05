@@ -41,6 +41,7 @@ import { useAuthStore } from '../src/store/authStore';
 import { useTranslation } from '../src/utils/i18n';
 
 const EASING_CUBIC = Easing.out(Easing.cubic);
+const BRAHMAND_MARK = require('../assets/images/brahmand_logo_transparent.png');
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -127,20 +128,233 @@ const getMessageDateLabel = (timestampInput: any) => {
   }
 };
 
+// ─── Rich Structured Krishna Message Renderer ──────────────────────────────
+
+const renderInlineBold = (text: string, baseStyle: any) => {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <Text key={i} style={[baseStyle, { fontWeight: '700', color: '#7C2D12' }]}>
+          {part.slice(2, -2)}
+        </Text>
+      );
+    }
+    return <Text key={i}>{part}</Text>;
+  });
+};
+
+type KrishnaBlock =
+  | { type: 'shloka'; refLabel: string; sanskritLines: string[]; arth?: string; meaning?: string }
+  | { type: 'heading'; text: string }
+  | { type: 'step'; badge: string; text: string }
+  | { type: 'closing'; text: string }
+  | { type: 'paragraph'; text: string };
+
+const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
+  const lines = (raw || '').split('\n');
+  const blocks: KrishnaBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i += 1;
+      continue;
+    }
+
+    // Detect Gita shloka reference line: "(Gita 2.47)" or "Bhagavad Gita ... (Gita 2.47)"
+    const refMatch = line.match(/\((?:Gita|BG)\s*(\d{1,2})\.(\d{1,2})\)|\(Adhyay\s*(\d{1,2}),\s*Shlok\s*(\d{1,2})\)/i);
+    const hasOnlyRefOrIntro = refMatch && (
+      line.startsWith('(') || /Bhagavad Gita mein maine/i.test(line)
+    );
+
+    if (hasOnlyRefOrIntro && refMatch) {
+      const ch = refMatch[1] || refMatch[3];
+      const vs = refMatch[2] || refMatch[4];
+      const refLabel = `Bhagavad Gita · Adhyay ${ch}, Shlok ${vs}`;
+      const prefixIntro = line.replace(refMatch[0], '').replace(/[—\-:\s]+$/, '').trim();
+      if (prefixIntro && !/Bhagavad Gita mein maine/i.test(prefixIntro)) {
+        blocks.push({ type: 'paragraph', text: prefixIntro });
+      }
+
+      i += 1;
+      const sanskritLines: string[] = [];
+      let arth = '';
+      let meaning = '';
+
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (!cur) {
+          // Allow blank line between sanskrit and Arth:/Meaning:, break if next block isn't Arth/Meaning/Devanagari
+          const nextNonEmpty = lines.slice(i + 1).find((l) => l.trim().length > 0)?.trim() || '';
+          if (/^(?:Arth|Bhaavarth|अर्थ|Meaning)\s*:/i.test(nextNonEmpty)) {
+            i += 1;
+            continue;
+          }
+          if (sanskritLines.length > 0 && /[\u0900-\u097F]/.test(nextNonEmpty) && !/^\*\*|^\d+\.|^[-•]|^(?:Jai Shri Krishna|जय श्री कृष्ण)/i.test(nextNonEmpty)) {
+            i += 1;
+            continue;
+          }
+          break;
+        }
+
+        if (/^(?:Arth|Bhaavarth|अर्थ)\s*:/i.test(cur)) {
+          arth = cur.replace(/^(?:Arth|Bhaavarth|अर्थ)\s*:\s*/i, '').trim();
+          i += 1;
+          continue;
+        }
+        if (/^Meaning\s*:/i.test(cur)) {
+          meaning = cur.replace(/^Meaning\s*:\s*/i, '').trim();
+          i += 1;
+          continue;
+        }
+        if (/^\*\*|^\d+\.|^[-•]/.test(cur)) {
+          break;
+        }
+        if (/[\u0900-\u097F]/.test(cur) && !arth && !meaning) {
+          sanskritLines.push(cur);
+          i += 1;
+          continue;
+        }
+        break;
+      }
+
+      if (sanskritLines.length > 0 || arth || meaning) {
+        blocks.push({ type: 'shloka', refLabel, sanskritLines, arth: arth || undefined, meaning: meaning || undefined });
+        continue;
+      }
+    }
+
+    // Section heading: **Krishna's Counsel**
+    if (/^\*\*[^*]+\*\*$/.test(line)) {
+      blocks.push({ type: 'heading', text: line.slice(2, -2).trim() });
+      i += 1;
+      continue;
+    }
+
+    // Numbered action step: 1. ...
+    const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
+    if (numMatch) {
+      blocks.push({ type: 'step', badge: numMatch[1], text: numMatch[2].trim() });
+      i += 1;
+      continue;
+    }
+
+    // Bullet step: - ... or • ...
+    const bulletMatch = line.match(/^[-•]\s+(.+)$/);
+    if (bulletMatch) {
+      blocks.push({ type: 'step', badge: '•', text: bulletMatch[1].trim() });
+      i += 1;
+      continue;
+    }
+
+    // Closing signature
+    if (/^(?:Jai Shri Krishna|जय श्री कृष्ण)/i.test(line)) {
+      blocks.push({ type: 'closing', text: line });
+      i += 1;
+      continue;
+    }
+
+    blocks.push({ type: 'paragraph', text: line });
+    i += 1;
+  }
+
+  return blocks;
+};
+
+const KrishnaFormattedMessage: React.FC<{ content: string }> = React.memo(({ content }) => {
+  const blocks = useMemo(() => parseKrishnaMessage(content), [content]);
+
+  return (
+    <View style={styles.krishnaRichWrapper}>
+      {blocks.map((block, idx) => {
+        if (block.type === 'shloka') {
+          return (
+            <View key={idx} style={styles.shlokaCard}>
+              <View style={styles.shlokaCardHeader}>
+                <Ionicons name="book-outline" size={12} color="#C2410C" />
+                <Text style={styles.shlokaRefPill}>{block.refLabel}</Text>
+              </View>
+              {block.sanskritLines.length > 0 && (
+                <Text style={styles.shlokaSanskritText} selectable>
+                  {block.sanskritLines.join('\n')}
+                </Text>
+              )}
+              {(block.arth || block.meaning) && <View style={styles.shlokaDivider} />}
+              {block.arth ? (
+                <Text style={styles.shlokaArthText} selectable>
+                  <Text style={styles.shlokaArthLabel}>Arth: </Text>
+                  {block.arth}
+                </Text>
+              ) : null}
+              {block.meaning ? (
+                <Text style={[styles.shlokaArthText, block.arth ? { marginTop: 6 } : null]} selectable>
+                  <Text style={styles.shlokaArthLabel}>Meaning: </Text>
+                  {block.meaning}
+                </Text>
+              ) : null}
+            </View>
+          );
+        }
+
+        if (block.type === 'heading') {
+          return (
+            <Text key={idx} style={styles.krishnaSectionHeading}>
+              {block.text}
+            </Text>
+          );
+        }
+
+        if (block.type === 'step') {
+          return (
+            <View key={idx} style={styles.krishnaStepRow}>
+              <View style={styles.krishnaStepBadge}>
+                <Text style={styles.krishnaStepBadgeText}>{block.badge}</Text>
+              </View>
+              <Text style={styles.krishnaStepText} selectable>
+                {renderInlineBold(block.text, styles.krishnaStepText)}
+              </Text>
+            </View>
+          );
+        }
+
+        if (block.type === 'closing') {
+          return (
+            <View key={idx} style={styles.krishnaClosingRow}>
+              <View style={styles.krishnaClosingLine} />
+              <Text style={styles.krishnaClosingText} selectable>
+                {block.text}
+              </Text>
+            </View>
+          );
+        }
+
+        return (
+          <Text key={idx} style={[styles.messageText, styles.assistantText, styles.krishnaParagraph]} selectable>
+            {renderInlineBold(block.text, [styles.messageText, styles.assistantText])}
+          </Text>
+        );
+      })}
+    </View>
+  );
+});
+
+KrishnaFormattedMessage.displayName = 'KrishnaFormattedMessage';
+
 // ─── Seamless Chunked Text Streaming Component ────────────────────────────────
 
 interface ChunkedStreamingTextProps {
   fullText: string;
   onChunkComplete?: () => void;
   onChunkUpdate?: () => void;
-  style: any;
+  style?: any;
 }
 
 const ChunkedStreamingText: React.FC<ChunkedStreamingTextProps> = React.memo(({
   fullText,
   onChunkComplete,
   onChunkUpdate,
-  style,
 }) => {
   const [displayedText, setDisplayedText] = useState('');
   const textRef = useRef('');
@@ -174,16 +388,12 @@ const ChunkedStreamingText: React.FC<ChunkedStreamingTextProps> = React.memo(({
         if (onUpdateRef.current) onUpdateRef.current();
         if (onCompleteRef.current) onCompleteRef.current();
       }
-    }, 24);
+    }, 20);
 
     return () => clearInterval(timer);
   }, [fullText]);
 
-  return (
-    <Text style={style} selectable>
-      {displayedText}
-    </Text>
-  );
+  return <KrishnaFormattedMessage content={displayedText} />;
 });
 
 ChunkedStreamingText.displayName = 'ChunkedStreamingText';
@@ -244,7 +454,7 @@ function GeminiTypingIndicator() {
       </View>
       <View style={styles.geminiTypingBubble}>
         <AnimatedReanimated.View style={[{ marginRight: 6 }, pulseAnimatedStyle]}>
-          <Ionicons name="sparkles" size={14} color="#EA580C" />
+          <Image source={BRAHMAND_MARK} style={styles.brahmandSignatureIcon} resizeMode="contain" />
         </AnimatedReanimated.View>
         <Text style={styles.geminiTypingText}>
           {t('language') === 'hi' ? 'कृष्ण विचार कर रहे हैं...' : 'Krishna is reflecting...'}
@@ -403,9 +613,9 @@ const GeminiHeroSection: React.FC<GeminiHeroSectionProps> = React.memo(({
           {/* Why: Indian users connect with Krishna as a spiritual guide/friend, not an information search engine. */}
           {/* UI: Text-only change, no layout or component changes. */}
           <AnimatedReanimated.View style={[styles.geminiSparkleSubtitleRow, animatedSubtitleStyle]}>
-            <Ionicons name="sparkles" size={13} color="#EA580C" style={{ marginRight: 5 }} />
+            <Image source={BRAHMAND_MARK} style={styles.brahmandSubtitleIcon} resizeMode="contain" />
             <Text style={styles.geminiSparkleSubtitleText}>
-              {t('language') === 'hi' ? 'कृष्ण से अपने मन की बात कहें ✨' : 'Seek guidance from Krishna ✨'}
+              {t('language') === 'hi' ? 'कृष्ण से अपने मन की बात कहें' : 'Seek guidance from Krishna'}
             </Text>
           </AnimatedReanimated.View>
         </View>
@@ -528,8 +738,8 @@ export default function MyKrishnaChat() {
 
     if (hours >= 4 && hours < 12) {
       greeting = t('language') === 'hi'
-        ? `जय श्री कृष्ण, ${displayName} ✨`
-        : `Jai Shri Krishna, ${displayName} ✨`;
+        ? `जय श्री कृष्ण, ${displayName}`
+        : `Jai Shri Krishna, ${displayName}`;
     } else if (hours >= 12 && hours < 17) {
       greeting = t('language') === 'hi'
         ? `कहो ${displayName}, मन में क्या विचार है?`
@@ -839,7 +1049,8 @@ export default function MyKrishnaChat() {
 
   const handleCopyMessage = async (item: Message) => {
     try {
-      await Clipboard.setStringAsync(item.content);
+      const cleanCopy = (item.content || '').replace(/\*\*([^*]+)\*\*/g, '$1');
+      await Clipboard.setStringAsync(cleanCopy);
       setCopiedId(item.id);
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
@@ -961,7 +1172,7 @@ export default function MyKrishnaChat() {
             {!isUser && (
               <View style={styles.aiSenderHeader}>
                 <View style={styles.aiSenderBadge}>
-                  <Ionicons name="sparkles" size={12} color="#EA580C" />
+                  <Image source={BRAHMAND_MARK} style={styles.brahmandSenderIcon} resizeMode="contain" />
                   <Text style={styles.aiSenderText}>My Krishn</Text>
                 </View>
                 <Pressable
@@ -977,18 +1188,19 @@ export default function MyKrishnaChat() {
                 </Pressable>
               </View>
             )}
-            <Text style={[styles.messageText, isUser ? styles.userText : styles.assistantText]} selectable>
-              {!isUser && streamingMsgId === item.id ? (
-                <ChunkedStreamingText
-                  fullText={item.content}
-                  onChunkUpdate={scrollToBottom}
-                  onChunkComplete={() => setStreamingMsgId(null)}
-                  style={[styles.messageText, styles.assistantText]}
-                />
-              ) : (
-                item.content
-              )}
-            </Text>
+            {isUser ? (
+              <Text style={[styles.messageText, styles.userText]} selectable>
+                {item.content}
+              </Text>
+            ) : streamingMsgId === item.id ? (
+              <ChunkedStreamingText
+                fullText={item.content}
+                onChunkUpdate={scrollToBottom}
+                onChunkComplete={() => setStreamingMsgId(null)}
+              />
+            ) : (
+              <KrishnaFormattedMessage content={item.content} />
+            )}
             <View style={styles.messageFooter}>
               <Text style={[styles.timestamp, isUser ? styles.userTimestamp : styles.assistantTimestamp]}>
                 {formatTimeIST(item.timestamp)}
@@ -1239,7 +1451,7 @@ export default function MyKrishnaChat() {
                 >
                   {inputText.trim() ? (
                     <LinearGradient
-                      colors={['#2563EB', '#1D4ED8']}
+                      colors={['#FB923C', '#EA580C']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                       style={styles.sendBtnGradient}
@@ -1251,7 +1463,7 @@ export default function MyKrishnaChat() {
                       <Ionicons
                         name="arrow-up"
                         size={17}
-                        color="rgba(120, 80, 50, 0.35)"
+                        color="rgba(194, 65, 12, 0.48)"
                       />
                     </View>
                   )}
@@ -1334,7 +1546,7 @@ export default function MyKrishnaChat() {
                   <Text style={styles.emptyHistorySubtitle}>
                     {historyUserQueries.length === 0
                       ? (t('language') === 'hi'
-                          ? 'श्रीकृष्ण से अपने मन की बात पूछकर अपने आध्यात्मिक संवादों को सहेजें ✨'
+                          ? 'श्रीकृष्ण से अपने मन की बात पूछकर अपने आध्यात्मिक संवादों को सहेजें'
                           : 'Ask your questions to My Krishn to build your spiritual dialogue history.')
                       : (t('language') === 'hi'
                           ? 'कृपया अन्य शब्दों के साथ पुनः खोजें।'
@@ -1859,9 +2071,9 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   sendBtnActive: {
-    shadowColor: '#2563EB',
+    shadowColor: '#EA580C',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.32,
     shadowRadius: 6,
     elevation: 3,
   },
@@ -1879,7 +2091,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(0, 0, 0, 0.04)',
+    backgroundColor: 'rgba(249, 115, 22, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2015,5 +2227,142 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#DC2626',
     fontFamily: FONTS.medium,
+  },
+
+  /* Structured My Krishna Message Cards */
+  krishnaRichWrapper: {
+    width: '100%',
+    gap: 6,
+  },
+  krishnaParagraph: {
+    marginBottom: 2,
+  },
+  shlokaCard: {
+    backgroundColor: '#FFF8F0',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginVertical: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(234, 88, 12, 0.18)',
+    borderLeftWidth: 3.5,
+    borderLeftColor: '#EA580C',
+    shadowColor: '#9A3412',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  shlokaCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: 'rgba(234, 88, 12, 0.10)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  shlokaRefPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+    fontFamily: FONTS.bold,
+    letterSpacing: 0.2,
+  },
+  shlokaSanskritText: {
+    fontSize: 15.5,
+    lineHeight: 24,
+    fontWeight: '600',
+    color: '#6B2D0C',
+    textAlign: 'center',
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    marginVertical: 2,
+  },
+  shlokaDivider: {
+    height: 1,
+    backgroundColor: 'rgba(234, 88, 12, 0.14)',
+    marginVertical: 8,
+  },
+  shlokaArthText: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#3D2B1F',
+    fontFamily: FONTS.regular,
+  },
+  shlokaArthLabel: {
+    fontWeight: '700',
+    color: '#B45309',
+    fontFamily: FONTS.bold,
+  },
+  krishnaSectionHeading: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#9A3412',
+    fontFamily: FONTS.bold,
+    marginTop: 6,
+    marginBottom: 2,
+    letterSpacing: 0.2,
+  },
+  krishnaStepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    marginVertical: 3,
+  },
+  krishnaStepBadge: {
+    width: 21,
+    height: 21,
+    borderRadius: 10.5,
+    backgroundColor: 'rgba(234, 88, 12, 0.13)',
+    borderWidth: 1,
+    borderColor: 'rgba(234, 88, 12, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  krishnaStepBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+    fontFamily: FONTS.bold,
+  },
+  krishnaStepText: {
+    flex: 1,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#241B15',
+    fontFamily: FONTS.medium,
+  },
+  krishnaClosingRow: {
+    marginTop: 6,
+    paddingTop: 6,
+  },
+  krishnaClosingLine: {
+    width: 44,
+    height: 1.5,
+    backgroundColor: 'rgba(234, 88, 12, 0.25)',
+    borderRadius: 1,
+    marginBottom: 5,
+  },
+  krishnaClosingText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#9A3412',
+    fontFamily: FONTS.bold,
+  },
+  brahmandSignatureIcon: {
+    width: 17,
+    height: 17,
+  },
+  brahmandSubtitleIcon: {
+    width: 16,
+    height: 16,
+    marginRight: 6,
+  },
+  brahmandSenderIcon: {
+    width: 15,
+    height: 15,
   },
 });

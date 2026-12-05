@@ -1,16 +1,14 @@
 """
 Krishna RAG (Retrieval-Augmented Generation) Service.
 
-Primary path  : ChromaDB Cloud (vector store) + Gemini embeddings.
-Fallback path : Local Bhagavad Gita JSON files (keyword/TF-IDF matching).
+Primary knowledge base: normalized `gita/gita` dataset (`backend/data/gita_repo/gita_knowledge.json`)
+covering all 701 Bhagavad Gita shlokas with Sanskrit Devanagari, Romanized transliteration,
+clean Hindi translations, multiple English translations, and word meanings.
 
-The fallback activates automatically whenever:
-  - chromadb package is not installed
-  - ChromaDB Cloud is unreachable
-  - Gemini embedding API is exhausted / erroring
-  - The collection is empty
-
-Every failure reason is logged explicitly (no silent swallowing).
+Retrieval strategy:
+1. Optional ChromaDB Cloud + Gemini embeddings (with fast circuit-breaker if unavailable / 403 / 402).
+2. Bilingual + Hinglish Hybrid BM25/TF-IDF Retrieval across English, Hindi (Devanagari),
+   Romanized Sanskrit transliterations, word meanings, and Hinglish/emotion synonym expansion.
 """
 import asyncio
 import json
@@ -19,57 +17,486 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
 # ── ChromaDB config ──────────────────────────────────────────────────────────
-CHROMA_API_KEY    = os.environ["CHROMA_API_KEY"]
-CHROMA_TENANT     = os.environ["CHROMA_TENANT"]
+CHROMA_API_KEY    = os.environ.get("CHROMA_API_KEY", "")
+CHROMA_TENANT     = os.environ.get("CHROMA_TENANT", "")
 CHROMA_DATABASE   = os.environ.get("CHROMA_DATABASE", "default_database")
 CHROMA_COLLECTION = "krishna_gita_knowledge"
 
-# ── Gemini embedding model ───────────────────────────────────────────────────
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 
-# ── Local Gita JSON fallback ─────────────────────────────────────────────────
+_GITA_KNOWLEDGE_PATH = (
+    Path(__file__).resolve().parent.parent / "data" / "gita_repo" / "gita_knowledge.json"
+)
 _LOCAL_GITA_DIR = (
     Path(__file__).resolve().parent.parent
     / "data"
     / "bhavykhatri DharmicData bhavykhatri-AddTransForGita SrimadBhagvadGita"
 )
 
-# PONYTAIL FIX: Strictly prioritize Hindi/Devanagari translators to prevent English word-gloss leakage.
-_PREFERRED_TRANSLATORS = [
-    "swami ramsukhdas",
-    "sri harikrishnadas goenka",
-    "swami tejomayananda",
-    # English translators removed from primary fallback
-]
-
-# Cached flat list of all verses across all 18 chapters.
 _local_verse_cache: Optional[List[dict]] = None
+_bm25_index_cache: Optional[dict] = None
 
-# Lazy ChromaDB singletons.
 _chroma_client = None
-_collection    = None
+_collection = None
+_chroma_disabled_reason: Optional[str] = None
+
+# Bilingual + Hinglish spiritual/emotional query expansion map
+_HINGLISH_SYNONYMS: Dict[str, List[str]] = {
+    "gussa": ["anger", "wrath", "rage", "delusion", "क्रोध", "गुस्सा"],
+    "krodh": ["anger", "wrath", "fury", "delusion", "क्रोध"],
+    "anger": ["wrath", "krodha", "delusion", "desire", "क्रोध"],
+    "angry": ["anger", "wrath", "delusion", "क्रोध"],
+    "irritate": ["anger", "agitated", "peace", "क्रोध"],
+    "irritated": ["anger", "agitated", "peace", "क्रोध"],
+    "naraz": ["anger", "sorrow", "peace", "क्रोध"],
+    "tension": ["anxiety", "worry", "grief", "peace", "equanimity", "चिंता", "शांति"],
+    "stress": ["anxiety", "sorrow", "peace", "equanimity", "yoga", "चिंता", "शांति"],
+    "anxious": ["fear", "anxiety", "peace", "steady", "refuge", "चिंता", "भय"],
+    "anxiety": ["fear", "worry", "peace", "steady", "चिंता", "भय"],
+    "worry": ["anxiety", "grief", "duty", "surrender", "चिंता"],
+    "worried": ["anxiety", "grief", "surrender", "चिंता"],
+    "pareshan": ["distress", "sorrow", "grief", "peace", "refuge", "दुःख", "शांति"],
+    "chinta": ["worry", "anxiety", "sorrow", "surrender", "चिंता"],
+    "ghabrahat": ["fear", "trembling", "anxious", "steady", "भय"],
+    "akela": ["alone", "friend", "refuge", "devotion", "heart", "अकेला", "शरण"],
+    "lonely": ["alone", "friend", "refuge", "devotion", "beings"],
+    "alone": ["lonely", "friend", "all", "beings", "heart"],
+    "tanha": ["alone", "friend", "refuge", "heart"],
+    "dar": ["fear", "fearless", "courage", "refuge", "भय", "अभय"],
+    "darr": ["fear", "fearless", "courage", "refuge", "भय"],
+    "fear": ["fearless", "courage", "refuge", "sorrow", "भय"],
+    "scared": ["fear", "fearless", "refuge", "भय"],
+    "confuse": ["bewildered", "confused", "duty", "dharma", "clarity", "मोह", "कर्तव्य"],
+    "confused": ["bewildered", "confused", "duty", "dharma", "intellect", "मोह"],
+    "confusion": ["bewildered", "delusion", "duty", "knowledge", "मोह", "ज्ञान"],
+    "uljhan": ["bewildered", "delusion", "duty", "clarity", "मोह"],
+    "faisla": ["decision", "intellect", "duty", "wisdom", "बुद्धि"],
+    "decision": ["intellect", "duty", "wisdom", "discriminate", "बुद्धि"],
+    "paisa": ["wealth", "desire", "action", "duty", "fruit", "धन", "कर्म"],
+    "money": ["wealth", "greed", "action", "fruit", "content"],
+    "wealth": ["prosperity", "greed", "contentment", "धन"],
+    "career": ["duty", "work", "action", "skill", "fruit", "कर्म", "कर्तव्य"],
+    "job": ["duty", "work", "action", "skill", "कर्म", "कर्तव्य"],
+    "kaam": ["work", "action", "duty", "fruit", "कर्म", "कर्तव्य"],
+    "karma": ["action", "duty", "work", "fruit", "results", "कर्म", "फल"],
+    "karm": ["action", "duty", "work", "fruit", "कर्म"],
+    "fal": ["fruit", "result", "reward", "action", "फल"],
+    "result": ["fruit", "action", "equanimity", "success", "failure", "फल"],
+    "results": ["fruit", "action", "equanimity", "success", "failure", "फल"],
+    "success": ["equanimity", "victory", "prosperity", "steadfast", "duty", "yoga", "सिद्धि"],
+    "succeed": ["equanimity", "victory", "prosperity", "steadfast", "duty", "yoga", "सिद्धि"],
+    "succed": ["equanimity", "victory", "prosperity", "steadfast", "duty", "yoga", "सिद्धि"],
+    "kamyabi": ["equanimity", "victory", "prosperity", "duty", "yoga", "सिद्धि"],
+    "safalta": ["equanimity", "victory", "prosperity", "duty", "yoga", "सिद्धि"],
+    "failure": ["equanimity", "failure", "steadfast", "duty", "असिद्धि"],
+    "haar": ["defeat", "failure", "equanimity", "steadfast"],
+    "jeet": ["victory", "success", "equanimity"],
+    "pyaar": ["love", "affection", "devotion", "attachment", "प्रेम", "भक्ति"],
+    "love": ["affection", "devotion", "compassion", "प्रेम", "भक्ति"],
+    "breakup": ["attachment", "sorrow", "grief", "detachment", "आसक्ति", "दुःख"],
+    "rishta": ["attachment", "friend", "compassion", "family"],
+    "relationship": ["attachment", "friend", "compassion", "hatred"],
+    "dhokha": ["betrayal", "hatred", "enemy", "equanimity", "friend"],
+    "dukh": ["sorrow", "grief", "pain", "suffering", "दुःख", "शोक"],
+    "dukh": ["sorrow", "grief", "pain", "suffering", "दुःख"],
+    "sad": ["sorrow", "grief", "dejection", "despair", "शोक", "दुःख"],
+    "depressed": ["dejection", "sorrow", "despair", "uplift", "शोक"],
+    "overthinking": ["restless", "mind", "control", "practice", "detachment", "मन", "अभ्यास"],
+    "overthink": ["restless", "mind", "control", "practice", "मन"],
+    "mann": ["mind", "restless", "control", "steady", "peace", "मन"],
+    "mind": ["restless", "control", "practice", "steady", "intellect", "मन"],
+    "focus": ["concentration", "steady", "meditation", "mind", "योग", "मन"],
+    "padhai": ["knowledge", "intellect", "concentration", "practice", "ज्ञान", "अभ्यास"],
+    "study": ["knowledge", "intellect", "practice", "discipline", "ज्ञान"],
+    "aalas": ["inertia", "sloth", "tamas", "action", "duty", "आलस्य", "तमस"],
+    "lazy": ["inertia", "sloth", "tamas", "action", "duty"],
+    "procrastinate": ["inaction", "action", "duty", "karma"],
+    "maut": ["death", "eternal", "soul", "body", "grieve", "मृत्यु", "आत्मा"],
+    "death": ["eternal", "soul", "body", "born", "grieve", "मृत्यु", "आत्मा"],
+    "soul": ["self", "atman", "eternal", "immortal", "आत्मा"],
+    "bhakti": ["devotion", "worship", "love", "surrender", "भक्ति", "शरण"],
+    "god": ["supreme", "lord", "devotion", "surrender", "faith", "ईश्वर"],
+    "bhagwan": ["supreme", "lord", "devotion", "surrender", "faith", "ईश्वर"],
+    "shanti": ["peace", "tranquil", "calm", "serenity", "शांति"],
+    "peace": ["peace", "tranquil", "serenity", "calm", "शांति"],
+    "purpose": ["duty", "dharma", "life", "nature", "self", "धर्म", "कर्तव्य"],
+    "life": ["living", "duty", "dharma", "soul", "world", "जीवन"],
+    "dhyan": ["meditation", "concentration", "mind", "yoga", "ध्यान", "योग"],
+    "meditation": ["meditate", "mind", "steady", "yoga", "ध्यान"],
+    "faith": ["shraddha", "trust", "devotion", "belief", "श्रद्धा"],
+    "confidence": ["uplift", "self", "faith", "strength", "आत्मा", "श्रद्धा"],
+    "vyaakul": ["restless", "agitated", "peace", "mind", "व्याकुल", "मन"],
+    "ashant": ["restless", "agitated", "peace", "tranquil", "mind", "अशांत", "शांति"],
+    "shatru": ["enemy", "friend", "hatred", "equal", "शत्रु"],
+    "enemy": ["enemy", "friend", "hatred", "equal", "शत्रु"],
+    "ahankar": ["ego", "pride", "arrogance", "humility", "अहंकार"],
+    "ego": ["ego", "pride", "arrogance", "ahamkara", "अहंकार"],
+    "desire": ["desire", "lust", "greed", "kama", "कामना"],
+    "greed": ["greed", "desire", "lust", "hell", "लोभ"],
+    "lalach": ["greed", "desire", "contentment", "लोभ"],
+    "happy": ["happiness", "joy", "peace", "contentment", "bliss", "सुख", "शांति"],
+    "happiness": ["happiness", "joy", "peace", "contentment", "bliss", "सुख", "शांति"],
+    "khush": ["happiness", "joy", "contentment", "peace", "सुख"],
+    "khushi": ["happiness", "joy", "contentment", "peace", "सुख"],
+    "sukhi": ["happiness", "joy", "peace", "contentment", "सुख"],
+    "success": ["yoga", "equanimity", "duty", "excellence", "victory", "योग", "समत्व", "सिद्धि"],
+    "succeed": ["yoga", "equanimity", "duty", "excellence", "victory", "योग", "सिद्धि"],
+    "succed": ["yoga", "equanimity", "duty", "excellence", "victory", "योग", "सिद्धि"],
+    "safal": ["yoga", "equanimity", "duty", "victory", "सफल", "सिद्धि"],
+    "safalta": ["yoga", "equanimity", "duty", "victory", "सफलता", "सिद्धि"],
+    "kamyab": ["yoga", "equanimity", "duty", "victory", "सिद्धि"],
+    "kamyabi": ["yoga", "equanimity", "duty", "victory", "सिद्धि"],
+    "heartbreak": ["sorrow", "grief", "attachment", "equanimity", "compassion", "दुःख", "शोक"],
+    "betray": ["hatred", "friend", "equanimity", "compassion", "द्वेष"],
+    "betrayal": ["hatred", "friend", "equanimity", "compassion", "द्वेष"],
+    "cheat": ["hatred", "friend", "equanimity", "compassion"],
+    "cheated": ["hatred", "friend", "equanimity", "compassion"],
+    "addiction": ["senses", "restraint", "control", "desire", "mind", "इन्द्रिय", "संयम"],
+    "habit": ["practice", "restraint", "discipline", "mind", "अभ्यास"],
+    "craving": ["desire", "senses", "restraint", "detachment", "कामना"],
+    "temptation": ["desire", "senses", "restraint", "mind", "इन्द्रिय"],
+    "lat": ["senses", "restraint", "desire", "control", "संयम"],
+    "nasha": ["senses", "restraint", "delusion", "control", "संयम"],
+    "forgive": ["forgiveness", "patience", "compassion", "forbearance", "क्षमा"],
+    "forgiveness": ["forgiveness", "patience", "compassion", "forbearance", "क्षमा"],
+    "maaf": ["forgiveness", "patience", "compassion", "क्षमा"],
+    "maafi": ["forgiveness", "patience", "compassion", "क्षमा"],
+    "suffer": ["sorrow", "pain", "righteous", "virtuous", "pleasure", "दुःख"],
+    "suffering": ["sorrow", "pain", "righteous", "virtuous", "दुःख"],
+    "unfair": ["righteous", "equanimity", "karma", "virtuous"],
+    "parents": ["family", "duty", "compassion", "equanimity", "peace"],
+    "family": ["family", "duty", "compassion", "equanimity", "peace"],
+    "नाराज": ["anger", "wrath", "peace", "क्रोध"],
+    "गुस्सा": ["anger", "wrath", "delusion", "क्रोध"],
+    "चिंता": ["anxiety", "worry", "peace", "surrender", "चिंता"],
+    "भय": ["fear", "fearless", "refuge", "भय"],
+    "मन": ["mind", "restless", "control", "practice", "मन"],
+    "अशांत": ["restless", "agitated", "peace", "calm", "शांति"],
+    "शांति": ["peace", "tranquil", "calm", "शांति"],
+    "कर्म": ["action", "duty", "work", "fruit", "कर्म"],
+    "व्याकुल": ["restless", "agitated", "peace", "mind", "व्याकुल"],
+    "दुःख": ["sorrow", "grief", "equanimity", "दुःख"],
+    "निर्णय": ["decision", "intellect", "duty", "clarity", "बुद्धि"],
+    "विश्वास": ["faith", "trust", "devotion", "श्रद्धा"],
+    "संबंध": ["attachment", "friend", "compassion", "आसक्ति"],
+    "जीवन": ["life", "duty", "dharma", "soul", "जीवन"],
+    "सफल": ["yoga", "equanimity", "duty", "victory", "सिद्धि"],
+    "सफलता": ["yoga", "equanimity", "duty", "victory", "सिद्धि"],
+    "खुश": ["happiness", "joy", "peace", "contentment", "सुख"],
+    "सुख": ["happiness", "joy", "peace", "contentment", "सुख"],
+    "क्षमा": ["forgiveness", "patience", "compassion", "क्षमा"],
+    "धोखा": ["hatred", "friend", "equanimity", "compassion"],
+    "पढ़ाई": ["knowledge", "intellect", "concentration", "practice", "ज्ञान", "अभ्यास"],
+    "student": ["knowledge", "humility", "inquiry", "discipline", "duty", "service", "ज्ञान"],
+    "vidyarthi": ["knowledge", "humility", "inquiry", "discipline", "duty", "ज्ञान"],
+    "chhatra": ["knowledge", "humility", "inquiry", "discipline", "duty", "ज्ञान"],
+    "pillars": ["wisdom", "yoga", "meditation", "action", "devotion", "peace"],
+    "pillar": ["wisdom", "yoga", "meditation", "action", "devotion", "peace"],
+    "leader": ["great", "best", "action", "example", "standard", "duty", "श्रेष्ठ"],
+    "leadership": ["great", "best", "action", "example", "duty", "श्रेष्ठ"],
+    "team": ["compassion", "friend", "duty", "beings", "service", "मैत्री"],
+    "treat": ["compassion", "friend", "equal", "hatred", "kindness", "करुणा"],
+}
+
+_STOPWORDS = {
+    "i", "am", "is", "are", "was", "were", "the", "a", "an", "to", "of", "and", "or",
+    "in", "on", "at", "for", "with", "my", "mine", "me", "he", "she", "they", "them",
+    "his", "her", "their", "him", "its", "our", "your", "you",
+    "do", "does", "did", "how", "what", "why", "when", "who",
+    "which", "can", "could", "should", "would", "feel", "feeling", "very", "too", "as",
+    "best", "way", "life", "good", "people", "person", "someone", "something", "anything",
+    "deal", "overcome", "understand", "make", "help", "want", "need", "get", "be",
+    "one", "two", "three", "four", "five", "six", "seven", "ek", "do", "teen", "char",
+    "pillars", "pillar", "role", "rules", "rule", "tips", "steps", "secret", "secrets",
+    "krishna", "arjuna", "arjun", "gita", "bhagavad", "lord", "shri", "sri",
+    "hai", "hain", "ho", "hoon", "hu", "ka", "ke", "ki", "ko", "se", "mein", "me",
+    "par", "pe", "aur", "ya", "kya", "kaise", "kyu", "kyon", "mujhe", "mera", "meri",
+    "mere", "main", "mai", "hum", "tum", "aap", "yeh", "ye", "woh", "wo", "bahut",
+    "bohot", "aa", "raha", "rahi", "rahe", "kar", "karu", "kare", "karna", "hota",
+    "hoti", "please", "batao", "bataye", "bataiye", "give", "tell", "about",
+    "मैं", "मेरा", "मेरी", "मेरे", "मुझे", "है", "हैं", "हूँ", "हूं", "हो", "का",
+    "के", "की", "को", "से", "में", "पर", "और", "या", "क्या", "कैसे", "क्यों",
+    "बहुत", "यह", "वह", "कर", "रहा", "रही", "रहे", "करें", "करूं", "बताओ",
+    "कृष्ण", "अर्जुन", "गीता", "भगवान", "अच्छा", "लोग",
+}
+
+
+def _tokenize(text: str) -> List[str]:
+    """Extract both Latin (English/Hinglish/transliteration) and Devanagari tokens."""
+    if not text:
+        return []
+    return re.findall(r"[a-z0-9]+|[\u0900-\u097F]+", text.lower())
+
+
+def _expand_query_tokens(query: str) -> Tuple[List[str], Optional[Tuple[int, int]]]:
+    """Tokenize query, expand Hinglish/emotion keywords, and detect explicit Gita X.Y references."""
+    ref_match = re.search(
+        r"(?:gita|bg|chapter|adhyay|अध्याय)?\s*(\d{1,2})\s*[.:,\s]\s*(?:verse|shlok|shloka|श्लोक)?\s*(\d{1,2})",
+        query.lower(),
+    )
+    explicit_ref: Optional[Tuple[int, int]] = None
+    if ref_match:
+        ch, vs = int(ref_match.group(1)), int(ref_match.group(2))
+        if 1 <= ch <= 18 and 1 <= vs <= 78:
+            explicit_ref = (ch, vs)
+
+    raw_tokens = _tokenize(query)
+    filtered = [t for t in raw_tokens if t not in _STOPWORDS and len(t) >= 2]
+    if not filtered:
+        filtered = [t for t in raw_tokens if len(t) >= 2]
+
+    expanded: List[str] = list(filtered)
+    seen: Set[str] = set(filtered)
+    for tok in filtered:
+        for syn in _HINGLISH_SYNONYMS.get(tok, []):
+            if syn not in seen:
+                expanded.append(syn)
+                seen.add(syn)
+
+    return expanded, explicit_ref
+
+
+def _load_local_verses() -> List[dict]:
+    """Load and cache all 701 verses from `gita_knowledge.json` (with legacy fallback)."""
+    global _local_verse_cache
+    if _local_verse_cache is not None:
+        return _local_verse_cache
+
+    verses: List[dict] = []
+    if _GITA_KNOWLEDGE_PATH.exists():
+        try:
+            raw = json.loads(_GITA_KNOWLEDGE_PATH.read_text(encoding="utf-8"))
+            for row in raw:
+                if not isinstance(row, dict):
+                    continue
+                verses.append({
+                    "chapter": int(row["chapter"]),
+                    "verse": int(row["verse"]),
+                    "sanskrit_text": row.get("sanskrit", ""),
+                    "transliteration": row.get("transliteration", ""),
+                    "transliteration_ascii": row.get("transliteration_ascii", ""),
+                    "word_meanings": row.get("word_meanings", ""),
+                    "hindi": row.get("hindi", ""),
+                    "translation": row.get("english", ""),
+                    "english_extra": row.get("english_extra", ""),
+                    "chapter_name": row.get("chapter_name", ""),
+                    "chapter_meaning": row.get("chapter_meaning", ""),
+                    "commentary_snippet": (row.get("english", "") or "")[:200],
+                })
+            _local_verse_cache = verses
+            logger.info("[RAG] Loaded %d Gita verses from gita/gita knowledge base.", len(verses))
+            return verses
+        except Exception as e:
+            logger.warning("[RAG] Failed reading %s: %s", _GITA_KNOWLEDGE_PATH, e)
+
+    if not _LOCAL_GITA_DIR.exists():
+        _local_verse_cache = []
+        return []
+
+    for chapter_num in range(1, 19):
+        path = _LOCAL_GITA_DIR / f"bhagavad_gita_chapter_{chapter_num}.json"
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for row in data.get("BhagavadGitaChapter", []):
+                if not isinstance(row, dict):
+                    continue
+                trans_dict = row.get("translations") or {}
+                hi = str(trans_dict.get("swami ramsukhdas") or trans_dict.get("swami tejomayananda") or "").strip()
+                en = str(trans_dict.get("swami sivananda") or trans_dict.get("swami adidevananda") or "").strip()
+                if not (hi or en):
+                    continue
+                verses.append({
+                    "chapter": int(row.get("chapter", chapter_num)),
+                    "verse": int(row.get("verse", 1)),
+                    "sanskrit_text": str(row.get("text", "")).strip(),
+                    "transliteration": "",
+                    "transliteration_ascii": "",
+                    "word_meanings": "",
+                    "hindi": hi,
+                    "translation": en,
+                    "english_extra": "",
+                    "chapter_name": "",
+                    "chapter_meaning": "",
+                    "commentary_snippet": en[:200],
+                })
+        except Exception as e:
+            logger.warning("[RAG-Fallback] Failed to load chapter %d: %s", chapter_num, e)
+
+    _local_verse_cache = verses
+    logger.info("[RAG] Loaded %d verses from legacy JSON files.", len(verses))
+    return verses
+
+
+def _build_bm25_index() -> dict:
+    """Build in-memory BM25 / IDF index over all 701 bilingual Gita verses."""
+    global _bm25_index_cache
+    if _bm25_index_cache is not None:
+        return _bm25_index_cache
+
+    verses = _load_local_verses()
+    if not verses:
+        _bm25_index_cache = {"verses": [], "idf": {}, "doc_tf": [], "doc_lens": [], "avgdl": 1.0}
+        return _bm25_index_cache
+
+    N = len(verses)
+    df: Dict[str, int] = {}
+    doc_tf: List[Dict[str, float]] = []
+    doc_lens: List[int] = []
+
+    for v in verses:
+        # Weighted fields: English + Hindi + Romanized Sanskrit transliteration + word meanings + chapter theme
+        en_tokens = _tokenize(f"{v.get('translation', '')} {v.get('english_extra', '')} {v.get('word_meanings', '')}")
+        hi_tokens = _tokenize(v.get("hindi", ""))
+        tr_tokens = _tokenize(v.get("transliteration_ascii", ""))
+        ch_tokens = _tokenize(v.get("chapter_meaning", ""))
+
+        tf: Dict[str, float] = {}
+        for tok in en_tokens:
+            if tok not in _STOPWORDS:
+                tf[tok] = tf.get(tok, 0.0) + 1.0
+        for tok in hi_tokens:
+            if tok not in _STOPWORDS:
+                tf[tok] = tf.get(tok, 0.0) + 1.15
+        for tok in tr_tokens:
+            tf[tok] = tf.get(tok, 0.0) + 1.35
+        for tok in ch_tokens:
+            if tok not in _STOPWORDS:
+                tf[tok] = tf.get(tok, 0.0) + 0.4
+
+        doc_tf.append(tf)
+        dlen = max(1, len(en_tokens) + len(hi_tokens) + len(tr_tokens))
+        doc_lens.append(dlen)
+        for tok in tf:
+            df[tok] = df.get(tok, 0) + 1
+
+    idf = {
+        tok: math.log(1.0 + (N - freq + 0.5) / (freq + 0.5))
+        for tok, freq in df.items()
+    }
+    avgdl = sum(doc_lens) / max(1, len(doc_lens))
+    _bm25_index_cache = {
+        "verses": verses,
+        "idf": idf,
+        "doc_tf": doc_tf,
+        "doc_lens": doc_lens,
+        "avgdl": avgdl,
+    }
+    return _bm25_index_cache
+
+
+def _local_retrieve(
+    query: str,
+    top_k: int = 5,
+    exclude_refs: Optional[Set[Tuple[int, int]]] = None,
+) -> List[dict]:
+    """Retrieve top-k relevant Gita verses using bilingual/Hinglish BM25 retrieval."""
+    idx = _build_bm25_index()
+    verses = idx["verses"]
+    if not verses:
+        return []
+
+    query_tokens, explicit_ref = _expand_query_tokens(query)
+    if not query_tokens and not explicit_ref:
+        return []
+
+    idf = idx["idf"]
+    doc_tf = idx["doc_tf"]
+    doc_lens = idx["doc_lens"]
+    avgdl = idx["avgdl"]
+    k1, b = 1.4, 0.65
+
+    q_lower = re.sub(r"\s+", " ", (query or "").lower()).strip()
+    is_war_narrative_query = bool(
+        re.search(
+            r"\b(war|battle|battlefield|kurukshetra|sanjaya|dhritarashtra|duryodhana|bhishma|drona|army|conch|chapter 1|adhyay 1)\b",
+            q_lower,
+        )
+    )
+    is_demoniac_query = bool(
+        re.search(
+            r"\b(hell|narak|demon|demoniac|asuric|lust|greed|kama|krodha|lobha|sin|paap|evil)\b",
+            q_lower,
+        )
+    )
+    scored: List[Tuple[dict, float]] = []
+
+    for i, verse in enumerate(verses):
+        ref = (verse["chapter"], verse["verse"])
+        if exclude_refs and ref in exclude_refs:
+            continue
+
+        score = 0.0
+        if explicit_ref and ref == explicit_ref:
+            score += 25.0
+
+        tf = doc_tf[i]
+        dl = doc_lens[i]
+        for tok in query_tokens:
+            freq = tf.get(tok, 0.0)
+            if freq > 0.0:
+                tok_idf = idf.get(tok, 1.0)
+                score += tok_idf * ((freq * (k1 + 1.0)) / (freq + k1 * (1.0 - b + b * (dl / avgdl))))
+
+        # Boost direct transliteration phrase matches (e.g., "karmanye vadhikaraste")
+        tr_ascii = verse.get("transliteration_ascii", "")
+        tr_compact = re.sub(r"[^a-z]", "", tr_ascii)
+        q_compact = re.sub(r"[^a-z]", "", q_lower)
+        if len(q_lower) >= 8 and q_lower in tr_ascii:
+            score += 15.0
+        elif len(q_compact) >= 10 and q_compact in tr_compact:
+            score += 20.0
+
+        # Downweight Chapter 1 battlefield lamentation and Chapter 16 hell/demoniac verses unless explicitly queried
+        if verse["chapter"] == 1 and not explicit_ref and not is_war_narrative_query:
+            score *= 0.35
+        elif verse["chapter"] == 16 and 7 <= verse["verse"] <= 22 and not explicit_ref and not is_demoniac_query:
+            score *= 0.40
+
+        if score > 0.0:
+            scored.append((verse, score))
+
+    scored.sort(key=lambda x: x[1], reverse=True)
+
+    results = []
+    for verse, score in scored[:top_k]:
+        results.append({
+            "chapter": verse["chapter"],
+            "verse": verse["verse"],
+            "text": verse.get("sanskrit_text", ""),
+            "hindi": verse.get("hindi", ""),
+            "translation": verse.get("translation", ""),
+            "transliteration": verse.get("transliteration", ""),
+            "commentary_snippet": verse.get("commentary_snippet", ""),
+            "relevance_score": round(score, 3),
+            "source": "gita_hybrid_local",
+        })
+
+    logger.info(
+        "[RAG-Local] Retrieved %d verses for query '%s...' (top=%s)",
+        len(results),
+        query[:50],
+        f"{results[0]['chapter']}.{results[0]['verse']}" if results else "none",
+    )
+    return results
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# ChromaDB helpers
+# Optional ChromaDB helpers (circuit-broken on auth/quota error)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _get_chroma_client():
     global _chroma_client
     if _chroma_client is None:
-        try:
-            import chromadb  # noqa: F401 — checked here so error is explicit
-        except ModuleNotFoundError:
-            logger.error(
-                "[RAG] chromadb package is NOT installed. "
-                "Run: pip install chromadb. Falling back to local JSON retrieval."
-            )
-            raise
+        if not (CHROMA_API_KEY and CHROMA_TENANT):
+            raise RuntimeError("ChromaDB credentials not configured")
+        import chromadb
         _chroma_client = chromadb.HttpClient(
             ssl=True,
             host="api.trychroma.com",
@@ -88,364 +515,147 @@ def _get_collection():
             name=CHROMA_COLLECTION,
             metadata={"hnsw:space": "cosine", "description": "Bhagavad Gita shlokas for My Krishna RAG"},
         )
-        count = _collection.count()
-        if count == 0:
-            logger.warning(
-                "[RAG] ChromaDB collection '%s' is EMPTY (0 documents). "
-                "Seed it with seed_krishna_db.py. Falling back to local JSON retrieval.",
-                CHROMA_COLLECTION,
-            )
-        else:
-            logger.info("[RAG] ChromaDB collection ready: %s (count=%d)", CHROMA_COLLECTION, count)
     return _collection
 
 
 def _embed_query_with_gemini(query: str) -> List[float]:
-    try:
-        from google import genai
-        from google.genai import types as genai_types
-    except ModuleNotFoundError:
-        logger.error("[RAG] google-genai package not installed. Cannot generate embeddings.")
-        raise
+    from google import genai
+    from google.genai import types as genai_types
 
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if not gemini_key:
-        logger.error("[RAG] GEMINI_API_KEY not set in environment.")
         raise ValueError("GEMINI_API_KEY not set")
-
     client = genai.Client(api_key=gemini_key)
-    try:
-        result = client.models.embed_content(
-            model=GEMINI_EMBEDDING_MODEL,
-            contents=query,
-            config=genai_types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
-        )
-        if hasattr(result, "embedding") and result.embedding and getattr(result.embedding, "values", None):
-            return result.embedding.values
-        if result.embeddings and len(result.embeddings) > 0 and getattr(result.embeddings[0], "values", None):
-            return result.embeddings[0].values
-        raise ValueError("Gemini API returned empty embeddings.")
-    except Exception as e:
-        logger.error(
-            "[RAG] Gemini embedding failed for query '%s...': %s. "
-            "Likely cause: API quota exhausted (429) or invalid key.",
-            query[:40], e,
-        )
-        raise
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# Local JSON fallback retrieval (TF-IDF keyword matching)
-# ═══════════════════════════════════════════════════════════════════════════════
-
-def _load_local_verses() -> List[dict]:
-    """Load and cache all 18 chapters from local JSON files."""
-    global _local_verse_cache
-    if _local_verse_cache is not None:
-        return _local_verse_cache
-
-    verses: List[dict] = []
-    if not _LOCAL_GITA_DIR.exists():
-        logger.error("[RAG-Fallback] Local Gita data directory not found: %s", _LOCAL_GITA_DIR)
-        _local_verse_cache = []
-        return []
-
-    for chapter_num in range(1, 19):
-        path = _LOCAL_GITA_DIR / f"bhagavad_gita_chapter_{chapter_num}.json"
-        if not path.exists():
-            logger.warning("[RAG-Fallback] Chapter file missing: %s", path.name)
-            continue
-        try:
-            with path.open("r", encoding="utf-8") as f:
-                data = json.load(f)
-            rows = data.get("BhagavadGitaChapter", [])
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                # Pick best available English translation
-                trans_dict = row.get("translations") or {}
-                translation = ""
-                for translator in _PREFERRED_TRANSLATORS:
-                    val = trans_dict.get(translator, "")
-                    if val and "No such translation" not in val and len(val.strip()) > 20:
-                        translation = val.strip()
-                        break
-                if not translation:
-                    # Last resort: any non-empty value
-                    for val in trans_dict.values():
-                        if val and "No such translation" not in str(val) and len(str(val).strip()) > 20:
-                            translation = str(val).strip()
-                            break
-                if not translation:
-                    continue  # Skip verses with no usable translation
-
-                # Commentary snippet (first 200 chars of first available commentary)
-                comm_dict = row.get("commentaries") or {}
-                commentary_snippet = ""
-                for comm_val in comm_dict.values():
-                    if comm_val and len(str(comm_val).strip()) > 10:
-                        commentary_snippet = str(comm_val).strip()[:200]
-                        break
-
-                verses.append({
-                    "chapter": row.get("chapter", chapter_num),
-                    "verse":   row.get("verse", "?"),
-                    "sanskrit_text": str(row.get("text", ""))[:150],
-                    "translation": translation,
-                    "commentary_snippet": commentary_snippet,
-                })
-        except Exception as e:
-            logger.warning("[RAG-Fallback] Failed to load chapter %d: %s", chapter_num, e)
-
-    _local_verse_cache = verses
-    logger.info("[RAG-Fallback] Loaded %d verses from local Gita JSON files.", len(verses))
-    return verses
-
-
-def _tokenize(text: str) -> List[str]:
-    """Simple word tokenizer — lowercase, strip punctuation."""
-    return re.findall(r"[a-z]+", text.lower())
-
-
-def _score_verse_against_query(verse: dict, query_tokens: List[str], idf: dict) -> float:
-    """TF-IDF-inspired score: sum of IDF weights for matching tokens."""
-    doc_text = (verse.get("translation", "") + " " + verse.get("commentary_snippet", "")).lower()
-    doc_tokens = _tokenize(doc_text)
-    doc_set = set(doc_tokens)
-    score = sum(idf.get(tok, 0.0) for tok in query_tokens if tok in doc_set)
-    return score
-
-
-# Precomputed IDF over all verses (built once on first call).
-_idf_cache: Optional[dict] = None
-
-
-def _get_idf() -> dict:
-    global _idf_cache
-    if _idf_cache is not None:
-        return _idf_cache
-
-    verses = _load_local_verses()
-    if not verses:
-        _idf_cache = {}
-        return {}
-
-    N = len(verses)
-    df: dict = {}
-    for verse in verses:
-        doc_text = (verse.get("translation", "") + " " + verse.get("commentary_snippet", "")).lower()
-        for tok in set(_tokenize(doc_text)):
-            df[tok] = df.get(tok, 0) + 1
-
-    _idf_cache = {tok: math.log((N + 1) / (freq + 1)) for tok, freq in df.items()}
-    return _idf_cache
-
-
-def _local_retrieve(query: str, top_k: int = 5) -> List[dict]:
-    """Retrieve top-k relevant Gita verses from local JSON using TF-IDF scoring."""
-    verses = _load_local_verses()
-    if not verses:
-        logger.error("[RAG-Fallback] No local verses available for retrieval.")
-        return []
-
-    idf = _get_idf()
-    query_tokens = _tokenize(query)
-
-    # Remove stopwords from query tokens to avoid noise
-    stopwords = {"i", "am", "is", "the", "a", "an", "to", "of", "and", "in", "my", "me", "do"}
-    query_tokens = [t for t in query_tokens if t not in stopwords]
-
-    if not query_tokens:
-        logger.warning("[RAG-Fallback] Query has no meaningful tokens after stopword removal.")
-        return []
-
-    scored = [(verse, _score_verse_against_query(verse, query_tokens, idf)) for verse in verses]
-    scored = [(v, s) for v, s in scored if s > 0.0]
-    scored.sort(key=lambda x: x[1], reverse=True)
-
-    results = []
-    for verse, score in scored[:top_k]:
-        results.append({
-            "chapter":             verse["chapter"],
-            "verse":               verse["verse"],
-            "text":                verse.get("sanskrit_text", ""),
-            "translation":         verse["translation"],
-            "commentary_snippet":  verse.get("commentary_snippet", ""),
-            "relevance_score":     round(score, 3),
-            "source":              "local_json",
-        })
-
-    logger.info(
-        "[RAG-Fallback] Retrieved %d verses from local JSON for query: '%s...'",
-        len(results), query[:50],
+    result = client.models.embed_content(
+        model=GEMINI_EMBEDDING_MODEL,
+        contents=query,
+        config=genai_types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
     )
-    return results
+    if hasattr(result, "embedding") and result.embedding and getattr(result.embedding, "values", None):
+        return result.embedding.values
+    if result.embeddings and len(result.embeddings) > 0 and getattr(result.embeddings[0], "values", None):
+        return result.embeddings[0].values
+    raise ValueError("Gemini API returned empty embeddings.")
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Public API — used by main.py
-# ═══════════════════════════════════════════════════════════════════════════════
-
-def retrieve_relevant_shlokas(query: str, top_k: int = 5) -> List[dict]:
+def retrieve_relevant_shlokas(
+    query: str,
+    top_k: int = 5,
+    exclude_refs: Optional[Set[Tuple[int, int]]] = None,
+) -> List[dict]:
     """
     Retrieve top-k relevant Bhagavad Gita shlokas.
-
-    Primary path  : ChromaDB Cloud + Gemini embeddings.
-    Fallback path : Local JSON TF-IDF matching (activates on any primary failure).
-
-    Every failure is logged with an explicit reason — nothing is swallowed silently.
+    Uses ChromaDB + Gemini if available, and seamlessly runs bilingual/Hinglish
+    BM25 retrieval over the local `gita/gita` knowledge base otherwise.
     """
-    # ── Primary: ChromaDB + Gemini ──────────────────────────────────────────
-    try:
-        collection = _get_collection()
+    global _chroma_disabled_reason
+    if not _chroma_disabled_reason and not exclude_refs:
+        try:
+            collection = _get_collection()
+            if collection.count() == 0:
+                _chroma_disabled_reason = "collection_empty"
+            else:
+                query_embedding = _embed_query_with_gemini(query)
+                results = collection.query(
+                    query_embeddings=[query_embedding],
+                    n_results=min(top_k, collection.count()),
+                    include=["documents", "metadatas", "distances"],
+                )
+                shlokas = []
+                docs = (results.get("documents") or [[]])[0] if results else []
+                metas = (results.get("metadatas") or [[]])[0] if results else []
+                distances = (results.get("distances") or [[]])[0] if results else []
+                for doc, meta, dist in zip(docs, metas, distances):
+                    if dist < 0.7:
+                        shlokas.append({
+                            "chapter": meta.get("chapter"),
+                            "verse": meta.get("verse"),
+                            "text": meta.get("sanskrit_text", ""),
+                            "translation": doc,
+                            "commentary_snippet": meta.get("commentary_snippet", ""),
+                            "relevance_score": round(1 - dist, 3),
+                            "source": "chromadb",
+                        })
+                if shlokas:
+                    return shlokas
+        except Exception as e:
+            err_str = str(e)
+            if any(code in err_str for code in ("401", "402", "403", "RESOURCE_EXHAUSTED", "not configured", "No module")):
+                _chroma_disabled_reason = err_str[:120]
+            logger.warning("[RAG] ChromaDB/Gemini unavailable (%s) — using local gita/gita retrieval.", err_str[:120])
 
-        if collection.count() == 0:
-            logger.warning(
-                "[RAG] ChromaDB collection is empty — skipping vector search, "
-                "activating local JSON fallback."
-            )
-            raise RuntimeError("collection_empty")
-
-        query_embedding = _embed_query_with_gemini(query)
-
-        results = collection.query(
-            query_embeddings=[query_embedding],
-            n_results=min(top_k, collection.count()),
-            include=["documents", "metadatas", "distances"],
-        )
-
-        shlokas = []
-        docs      = (results.get("documents") or [[]])[0] if results else []
-        metas     = (results.get("metadatas") or [[]])[0] if results else []
-        distances = (results.get("distances") or [[]])[0] if results else []
-
-        for doc, meta, dist in zip(docs, metas, distances):
-            if dist < 0.7:
-                shlokas.append({
-                    "chapter":            meta.get("chapter"),
-                    "verse":              meta.get("verse"),
-                    "text":               meta.get("sanskrit_text", ""),
-                    "translation":        doc,
-                    "commentary_snippet": meta.get("commentary_snippet", ""),
-                    "relevance_score":    round(1 - dist, 3),
-                    "source":             "chromadb",
-                })
-
-        logger.info(
-            "[RAG] ChromaDB retrieved %d shlokas (passed threshold) for query: '%s...'",
-            len(shlokas), query[:50],
-        )
-
-        if shlokas:
-            return shlokas
-
-        # Vector search returned results but all were below threshold — fallback
-        logger.warning(
-            "[RAG] All %d ChromaDB results below cosine threshold 0.7 — "
-            "activating local JSON fallback.",
-            len(docs),
-        )
-
-    except RuntimeError as re_err:
-        if "collection_empty" not in str(re_err):
-            logger.error("[RAG] Unexpected RuntimeError in ChromaDB path: %s — activating local JSON fallback.", re_err)
-    except Exception as e:
-        logger.error(
-            "[RAG] ChromaDB/Gemini retrieval failed: %s — activating local JSON fallback.",
-            e,
-        )
-
-    # ── Fallback: Local JSON TF-IDF ─────────────────────────────────────────
-    return _local_retrieve(query, top_k)
+    return _local_retrieve(query, top_k=top_k, exclude_refs=exclude_refs)
 
 
-async def retrieve_relevant_shlokas_async(query: str, top_k: int = 5) -> List[dict]:
-    """Async wrapper — runs retrieval in a thread so it doesn't block the event loop."""
-    return await asyncio.to_thread(retrieve_relevant_shlokas, query, top_k)
+async def retrieve_relevant_shlokas_async(
+    query: str,
+    top_k: int = 5,
+    exclude_refs: Optional[Set[Tuple[int, int]]] = None,
+) -> List[dict]:
+    return await asyncio.to_thread(retrieve_relevant_shlokas, query, top_k, exclude_refs)
 
 
 def build_rag_context(shlokas: List[dict]) -> str:
-    """Format retrieved shlokas into a context string for the LLM system prompt."""
+    """Format retrieved shlokas into a grounded context block for the LLM system prompt."""
     if not shlokas:
         return ""
 
-    lines = ["[RELEVANT GITA WISDOM — use this to ground your response]\n"]
+    lines = ["[RELEVANT GITA WISDOM — use one exact reference (Gita Chapter.Verse) from below]"]
     for s in shlokas:
         chapter = s.get("chapter", "?")
-        verse   = s.get("verse",   "?")
-        translation        = s.get("translation", "")
-        commentary         = s.get("commentary_snippet", "")
-
-        lines.append(f"BG {chapter}.{verse}: {translation}")
-        if commentary:
-            lines.append(f"  → {commentary[:200]}...")
-        lines.append("")
-
+        verse = s.get("verse", "?")
+        hindi = s.get("hindi", "")
+        translation = s.get("translation", "")
+        lines.append(f"Gita {chapter}.{verse}:")
+        if hindi:
+            lines.append(f"  Hindi: {hindi[:280]}")
+        if translation:
+            lines.append(f"  English: {translation[:280]}")
     return "\n".join(lines)
 
 
 def is_collection_populated() -> bool:
-    """Health check: returns True only if ChromaDB collection has data."""
     try:
-        collection = _get_collection()
-        count = collection.count()
-        if count == 0:
-            logger.warning("[RAG] ChromaDB collection is empty (count=0).")
-        return count > 0
-    except Exception as e:
-        logger.error("[RAG] ChromaDB health check failed: %s", e)
+        return _get_collection().count() > 0
+    except Exception:
         return False
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Startup diagnostics
-# ═══════════════════════════════════════════════════════════════════════════════
-
 def run_startup_diagnostics() -> dict:
-    """
-    Called once at server startup. Logs the state of every RAG dependency
-    and returns a summary dict. Does NOT raise — always safe to call.
-    """
+    """Startup diagnostics for My Krishna RAG pipeline."""
+    global _chroma_disabled_reason
     report = {
-        "chromadb_installed":    False,
-        "chromadb_connected":    False,
-        "collection_exists":     False,
-        "collection_count":      0,
-        "gemini_key_set":        bool(os.environ.get("GEMINI_API_KEY")),
-        "local_verses_loaded":   0,
-        "rag_mode":              "unknown",
+        "chromadb_installed": False,
+        "chromadb_connected": False,
+        "collection_exists": False,
+        "collection_count": 0,
+        "gemini_key_set": bool(os.environ.get("GEMINI_API_KEY")),
+        "local_verses_loaded": 0,
+        "rag_mode": "unknown",
     }
-
-    # 1. chromadb installed?
     try:
         import chromadb  # noqa: F401
         report["chromadb_installed"] = True
     except ModuleNotFoundError:
-        logger.error("[RAG] chromadb package is not installed.")
+        _chroma_disabled_reason = "chromadb_not_installed"
 
-    # 2. ChromaDB connectivity + collection
-    if report["chromadb_installed"]:
+    if report["chromadb_installed"] and CHROMA_API_KEY and CHROMA_TENANT:
         try:
             col = _get_collection()
             report["chromadb_connected"] = True
-            report["collection_exists"]  = True
-            report["collection_count"]   = col.count()
+            report["collection_exists"] = True
+            report["collection_count"] = col.count()
         except Exception as e:
-            logger.error("[RAG] ChromaDB connection failed: %s", e)
+            _chroma_disabled_reason = str(e)[:120]
+            logger.info("[RAG] ChromaDB unavailable (%s) — local gita/gita RAG active.", _chroma_disabled_reason)
 
-    # 3. Gemini key
-    if not report["gemini_key_set"]:
-        logger.error("[RAG] GEMINI_API_KEY not set.")
-
-    # 4. Local JSON fallback
     verses = _load_local_verses()
     report["local_verses_loaded"] = len(verses)
 
-    # 5. Determine effective RAG mode
     if report["chromadb_connected"] and report["collection_count"] > 0 and report["gemini_key_set"]:
         report["rag_mode"] = "chromadb_primary"
     elif report["local_verses_loaded"] > 0:
-        report["rag_mode"] = "local_json_fallback"
+        report["rag_mode"] = "gita_hybrid_local"
     else:
         report["rag_mode"] = "disabled"
 

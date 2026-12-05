@@ -72,10 +72,11 @@ const VerseCard = React.memo(({
   const speakerHeading = speakerMatch ? speakerMatch[1].trim() : null;
   const rawShloka = speakerMatch ? rawText.replace(speakerMatch[0], '').trim() : rawText;
 
-  // Clean Sanskrit shloka (remove Vedic accent marks and trailing number labels e.g. "।।1.1।।")
+  // Clean Sanskrit shloka (remove Vedic accent marks, PUA glyphs, and trailing number labels e.g. "।।1.1।।")
   const cleanSanskrit = rawShloka
     .replace(/\s*।।\s*\d+(?:\.\d+)?\s*।।\s*$/, '')
-    .replace(/[\u1CD0-\u1CFF\u0951-\u0952]/g, '')
+    .replace(/\uE001/g, 'ं')
+    .replace(/[\u1CD0-\u1CFF\u0951-\u0952\uE000-\uF8FF]/g, '')
     .trim();
 
   const { hindi, english } = resolveVerseTranslations(verse.translations as any);

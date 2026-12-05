@@ -1698,6 +1698,16 @@ export const translateRamcharitmanasBatch = (
 export const getAtharvavedChapter = (chapterNumber: number = 1) =>
   api.get(`/library/atharvaved/chapter/${chapterNumber}`);
 
+export const translateAtharvavedBatch = (
+  kaandaNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/atharvaved/translations`,
+    { kaanda: kaandaNumber, items },
+    { timeout: 45000 },
+  );
+
 export const getRamayanChapter = (chapterNumber: number = 1) =>
   api.get(`/library/ramayan/chapter/${chapterNumber}`);
 
@@ -1726,6 +1736,16 @@ export const translateRigvedaBatch = (
 
 export const getYajurvedaChapter = (chapterNumber: number = 1) =>
   api.get(`/library/yajurveda/chapter/${chapterNumber}`);
+
+export const translateYajurvedaBatch = (
+  chapterNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/yajurveda/translations`,
+    { chapter: chapterNumber, items },
+    { timeout: 45000 },
+  );
 
 export const getMahabharataBook = (bookNumber: number = 1) =>
   api.get(`/library/mahabharata/book/${bookNumber}`);

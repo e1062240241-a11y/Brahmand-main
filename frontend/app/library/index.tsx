@@ -230,7 +230,7 @@ const BOOKS: LibraryBookItem[] = [
     cover: yajurvedaCover,
     route: '/library/yajurveda',
     category: 'vedic',
-    hasTranslations: false,
+    hasTranslations: true,
     keywords: 'yajurveda yajur veda samhita यजुर्वेद वेद',
   },
   {
@@ -241,7 +241,7 @@ const BOOKS: LibraryBookItem[] = [
     cover: atharvavedCover,
     route: '/library/atharvaved',
     category: 'vedic',
-    hasTranslations: false,
+    hasTranslations: true,
     keywords: 'atharvaved atharvaveda veda अथर्ववेद वेद',
   },
 ];
