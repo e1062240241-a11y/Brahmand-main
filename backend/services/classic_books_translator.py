@@ -78,7 +78,7 @@ def _get_chapter_map_sync(book_id: str, chapter_number: int) -> Dict[int, Dict[s
     return {
         int(idx): {"hindi": hindi or "", "sanskrit": sanskrit or ""}
         for idx, hindi, sanskrit in rows
-        if hindi or sanskrit
+        if _is_valid_hindi(hindi or "") or sanskrit
     }
 
 
@@ -119,7 +119,7 @@ def _lookup_cached_items_sync(
         for idx, text in items:
             t_hash = _hash_text(text) if text else ""
             cached = by_index.get(idx)
-            if cached and (not t_hash or cached[0] == t_hash) and cached[1]:
+            if cached and (not t_hash or cached[0] == t_hash) and _is_valid_hindi(cached[1] or ""):
                 result[idx] = {"hindi": cached[1], "sanskrit": cached[2] or ""}
                 continue
             if t_hash:
@@ -169,6 +169,78 @@ def _save_translations_sync(
         conn.commit()
 
 
+def _is_valid_hindi(text: str) -> bool:
+    s = (text or "").strip()
+    if not s or not re.search(r"[\u0900-\u097F]", s):
+        return False
+    dev_count = len(re.findall(r"[\u0900-\u097F]", s))
+    latin_count = len(re.findall(r"[A-Za-z]", s))
+    return dev_count > 0 and dev_count >= latin_count
+
+
+def _clean_english_for_mt(text: str) -> str:
+    s = (text or "").strip()
+    s = re.sub(r"\bs\s+o\b", "so", s)
+    s = re.sub(r"\binto\s+xicated\b", "intoxicated", s)
+    s = re.sub(r"\baccr\s+ues\b", "accrues", s)
+    s = re.sub(r"\s+([,;:.!?])", r"\1", s)
+    s = s.replace(",.", ",")
+    repl = str.maketrans({
+        "ā": "a", "â": "a", "Ā": "A", "Â": "A",
+        "ī": "i", "î": "i", "Ī": "I", "Î": "I",
+        "ū": "u", "û": "u", "Ū": "U", "Û": "U",
+        "ṛ": "ri", "Ṛ": "Ri", "ḷ": "lri",
+        "ē": "e", "ê": "e", "ō": "o", "ô": "o",
+        "ś": "sh", "Ś": "Sh", "ṣ": "sh", "Ṣ": "Sh",
+        "ṇ": "n", "Ṇ": "N", "ṅ": "n", "ñ": "n",
+        "ṭ": "t", "Ṭ": "T", "ḍ": "d", "Ḍ": "D",
+        "ḥ": "h", "ṁ": "m", "ṃ": "m",
+    })
+    s = s.translate(repl)
+    s = re.sub(r"\bSuta said:", "Suta Ji said:", s)
+    return re.sub(r"[ \t]+", " ", s).strip()
+
+
+def _split_text_for_mt(text: str, max_chars: int = 1200) -> List[str]:
+    clean = (text or "").strip()
+    if not clean or len(clean) <= max_chars:
+        return [clean] if clean else []
+
+    parts = [p.strip() for p in re.split(r"\n+|(?<=[.!?])\s+", clean) if p.strip()]
+    out: List[str] = []
+    cur: List[str] = []
+    cur_len = 0
+    for part in parts:
+        if len(part) > max_chars:
+            if cur:
+                out.append(" ".join(cur))
+                cur = []
+                cur_len = 0
+            words = part.split()
+            wcur: List[str] = []
+            wlen = 0
+            for w in words:
+                if wcur and wlen + len(w) + 1 > max_chars:
+                    out.append(" ".join(wcur))
+                    wcur = [w]
+                    wlen = len(w)
+                else:
+                    wcur.append(w)
+                    wlen += len(w) + 1
+            if wcur:
+                out.append(" ".join(wcur))
+        elif cur and cur_len + len(part) + 1 > max_chars:
+            out.append(" ".join(cur))
+            cur = [part]
+            cur_len = len(part)
+        else:
+            cur.append(part)
+            cur_len += len(part) + 1
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
 def _parse_json_payload(raw: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dict[str, str]]:
     cleaned = (raw or "").strip()
     if cleaned.startswith("```"):
@@ -188,7 +260,7 @@ def _parse_json_payload(raw: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dic
         if not isinstance(row, dict):
             continue
         hindi = str(row.get("hindi") or "").strip()
-        if not hindi:
+        if not _is_valid_hindi(hindi):
             continue
 
         raw_id = row.get("id")
@@ -312,9 +384,10 @@ async def _call_groq(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dic
 
 
 async def _call_nvidia(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dict[str, str]]:
-    api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
-    if not api_key or not api_key.isascii():
-        raise RuntimeError("NVIDIA_API_KEY is missing or contains invalid non-ASCII characters")
+    raw_key = os.environ.get("NVIDIA_API_KEY", "")
+    api_key = "".join(ch for ch in raw_key if ch.isascii()).strip()
+    if not api_key:
+        raise RuntimeError("NVIDIA_API_KEY is not configured")
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
@@ -324,7 +397,7 @@ async def _call_nvidia(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, D
                 "Content-Type": "application/json",
             },
             json={
-                "model": "meta/llama-3.3-70b-instruct",
+                "model": "google/gemma-3-12b-it",
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.15,
                 "max_tokens": 4096,
@@ -336,6 +409,48 @@ async def _call_nvidia(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, D
     body = resp.json()
     content = body["choices"][0]["message"]["content"]
     return _parse_json_payload(content, chunk)
+
+
+async def _translate_single_google(client: httpx.AsyncClient, text: str) -> str:
+    cleaned = _clean_english_for_mt(text)
+    if not cleaned:
+        return ""
+    parts = _split_text_for_mt(cleaned, max_chars=1200)
+    translated_parts: List[str] = []
+    for part in parts:
+        resp = await client.post(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": "en", "tl": "hi", "dt": "t"},
+            data={"q": part},
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Google Translate HTTP {resp.status_code}")
+        payload = resp.json()
+        segs = payload[0] if isinstance(payload, list) and payload else []
+        joined = "".join(seg[0] for seg in segs if isinstance(seg, list) and seg and seg[0])
+        if joined.strip():
+            translated_parts.append(joined.strip())
+    hindi = "\n\n".join(translated_parts).strip()
+    hindi = re.sub(r"सुता ने कहा\s*:", "सूत जी ने कहा:", hindi)
+    return hindi if _is_valid_hindi(hindi) else ""
+
+
+async def _call_google_translate(chunk: List[Tuple[int, str]]) -> Dict[int, Dict[str, str]]:
+    parsed: Dict[int, Dict[str, str]] = {}
+    sem = asyncio.Semaphore(5)
+
+    async def _run_item(client: httpx.AsyncClient, idx: int, text: str) -> None:
+        async with sem:
+            hi = await _translate_single_google(client, text)
+            if hi:
+                parsed[idx] = {"hindi": hi, "sanskrit": ""}
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        await asyncio.gather(*(_run_item(client, idx, text) for idx, text in chunk), return_exceptions=True)
+
+    if not parsed:
+        raise RuntimeError("Google Translate returned no valid Hindi translations")
+    return parsed
 
 
 async def _translate_chunk(
@@ -374,6 +489,13 @@ async def _translate_chunk(
             return result
     except Exception as exc:
         errors.append(f"gemini-2.5-flash: {exc}")
+
+    try:
+        result = await _call_google_translate(chunk)
+        if result:
+            return result
+    except Exception as exc:
+        errors.append(f"google-translate: {exc}")
 
     raise RuntimeError("All classic book translation providers failed: " + " | ".join(errors))
 

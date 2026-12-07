@@ -95,7 +95,7 @@ const ClassicSectionCard = React.memo(function ClassicSectionCard({
   const sanskritText = item.sanskrit?.trim() || '';
   const hasSanskrit = sanskritText.length > 0;
   const hindiText = (item.hindi || item.translations?.hindi || '').trim();
-  const hasHindi = hindiText.length > 0;
+  const hasHindi = hindiText.length > 0 && /[\u0900-\u097F]/.test(hindiText);
   const englishText = (item.translations?.english || item.text || '').trim();
 
   const [activeTab, setActiveTab] = useState<'hindi' | 'english'>(isHindi ? 'hindi' : 'english');
@@ -288,12 +288,16 @@ const ClassicSectionCard = React.memo(function ClassicSectionCard({
                       {para}
                     </Text>
                   ))
+                ) : isTranslating ? (
+                  <View style={{ paddingVertical: 8 }}>
+                    <Text style={[styles.translationPendingText, nightMode && styles.translationPendingTextNight]}>
+                      हिन्दी अनुवाद तैयार हो रहा है…
+                    </Text>
+                  </View>
                 ) : (
                   <View>
                     <Text style={[styles.translationPendingText, nightMode && styles.translationPendingTextNight]}>
-                      {isTranslating
-                        ? 'हिन्दी अनुवाद लोड हो रहा है…'
-                        : 'हिन्दी अनुवाद अभी उपलब्ध नहीं है (अंग्रेज़ी पाठ नीचे है):'}
+                      हिन्दी अनुवाद अभी उपलब्ध नहीं है (अंग्रेज़ी पाठ नीचे है):
                     </Text>
                     {englishParagraphs.map((para, pIdx) => (
                       <Text
@@ -778,10 +782,8 @@ export default function ClassicBookReaderScreen() {
     const missing: { index: number; text: string }[] = [];
     for (let idx = 0; idx < list.length; idx++) {
       const sec = list[idx];
-      const hasHi = Boolean(
-        (sec.hindi && sec.hindi.trim()) ||
-          (sec.translations?.hindi && sec.translations.hindi.trim())
-      );
+      const hiVal = (sec.hindi || sec.translations?.hindi || '').trim();
+      const hasHi = Boolean(hiVal && /[\u0900-\u097F]/.test(hiVal));
       const eng = (sec.translations?.english || sec.text || '').trim();
       const reqKey = `${validBookId}:${chNum}:${reloadTick}:${idx}`;
       if (!hasHi && eng && !requestedTranslationsRef.current.has(reqKey)) {
@@ -800,7 +802,18 @@ export default function ClassicBookReaderScreen() {
       setIsFetchingTranslations(true);
       try {
         const transMap = await fetchClassicBookTranslations(validBookId, chNum, missing);
-        if (cancelled || currentChapterRef.current !== chNum) return;
+        if (cancelled) {
+          for (const item of missing) {
+            requestedTranslationsRef.current.delete(`${validBookId}:${chNum}:${reloadTick}:${item.index}`);
+          }
+          return;
+        }
+        if (currentChapterRef.current !== chNum) return;
+        for (const item of missing) {
+          if (!transMap[item.index]?.hindi) {
+            requestedTranslationsRef.current.delete(`${validBookId}:${chNum}:${reloadTick}:${item.index}`);
+          }
+        }
         if (Object.keys(transMap).length > 0) {
           setChapterData((prev) => {
             if (!prev || prev.chapter !== chNum) return prev;
@@ -813,7 +826,9 @@ export default function ClassicBookReaderScreen() {
           });
         }
       } catch {
-        // Non-blocking fallback
+        for (const item of missing) {
+          requestedTranslationsRef.current.delete(`${validBookId}:${chNum}:${reloadTick}:${item.index}`);
+        }
       } finally {
         if (!cancelled) {
           setIsFetchingTranslations(false);

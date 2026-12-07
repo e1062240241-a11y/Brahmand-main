@@ -126,6 +126,110 @@ const CH_PREFIX = 'classic_book_ch_v2_';
 const TRANS_PREFIX = 'classic_book_trans_v1_';
 const TRANSLATION_BATCH_SIZE = 15;
 
+const isValidHindiText = (text?: string): boolean => {
+  const s = (text || '').trim();
+  if (!s) return false;
+  const devMatches = s.match(/[\u0900-\u097F]/g);
+  if (!devMatches || devMatches.length === 0) return false;
+  const latinMatches = s.match(/[A-Za-z]/g);
+  return devMatches.length >= (latinMatches ? latinMatches.length : 0);
+};
+
+const cleanEnglishForTranslation = (text: string): string => {
+  return (text || '')
+    .trim()
+    .replace(/\bs\s+o\b/g, 'so')
+    .replace(/\binto\s+xicated\b/g, 'intoxicated')
+    .replace(/\baccr\s+ues\b/g, 'accrues')
+    .replace(/\s+([,;:.!?])/g, '$1')
+    .replace(/,\./g, ',')
+    .replace(/[āâ]/g, 'a')
+    .replace(/[ĀÂ]/g, 'A')
+    .replace(/[īî]/g, 'i')
+    .replace(/[ĪÎ]/g, 'I')
+    .replace(/[ūû]/g, 'u')
+    .replace(/[ŪÛ]/g, 'U')
+    .replace(/ṛ/g, 'ri')
+    .replace(/Ṛ/g, 'Ri')
+    .replace(/[ēê]/g, 'e')
+    .replace(/[ōô]/g, 'o')
+    .replace(/[śṣ]/g, 'sh')
+    .replace(/[ŚṢ]/g, 'Sh')
+    .replace(/[ṇṅñ]/g, 'n')
+    .replace(/Ṇ/g, 'N')
+    .replace(/ṭ/g, 't')
+    .replace(/Ṭ/g, 'T')
+    .replace(/ḍ/g, 'd')
+    .replace(/Ḍ/g, 'D')
+    .replace(/ḥ/g, 'h')
+    .replace(/[ṁṃ]/g, 'm')
+    .replace(/\bSuta said:/g, 'Suta Ji said:')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+};
+
+const splitForTranslation = (text: string, maxChars = 1200): string[] => {
+  const clean = text.trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+  const parts = clean.split(/\n+|(?<=[.!?])\s+/).map((p) => p.trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur: string[] = [];
+  let curLen = 0;
+  for (const part of parts) {
+    if (part.length > maxChars) {
+      if (cur.length) {
+        out.push(cur.join(' '));
+        cur = [];
+        curLen = 0;
+      }
+      for (let i = 0; i < part.length; i += maxChars) {
+        out.push(part.slice(i, i + maxChars));
+      }
+    } else if (cur.length && curLen + part.length + 1 > maxChars) {
+      out.push(cur.join(' '));
+      cur = [part];
+      curLen = part.length;
+    } else {
+      cur.push(part);
+      curLen += part.length + 1;
+    }
+  }
+  if (cur.length) out.push(cur.join(' '));
+  return out;
+};
+
+async function translateSingleToHindiFallback(text: string): Promise<string> {
+  const cleaned = cleanEnglishForTranslation(text);
+  if (!cleaned) return '';
+  const parts = splitForTranslation(cleaned, 1200);
+  const translatedParts: string[] = [];
+
+  for (const part of parts) {
+    const res = await fetch(
+      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=hi&dt=t',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: `q=${encodeURIComponent(part)}`,
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Fallback translate HTTP ${res.status}`);
+    }
+    const payload = await res.json();
+    const segs = Array.isArray(payload) && Array.isArray(payload[0]) ? payload[0] : [];
+    const joined = segs
+      .map((seg: any) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+    if (joined) translatedParts.push(joined);
+  }
+
+  const hindi = translatedParts.join('\n\n').replace(/सुता ने कहा\s*:/g, 'सूत जी ने कहा:').trim();
+  return isValidHindiText(hindi) ? hindi : '';
+}
+
 async function readCachedTranslations(
   bookId: ClassicBookId,
   chapterNumber: number
@@ -143,9 +247,11 @@ async function readCachedTranslations(
         for (const [k, v] of Object.entries(parsed)) {
           const idx = Number(k);
           const entry = v as any;
-          if (!Number.isNaN(idx) && entry && (entry.hindi || entry.sanskrit)) {
+          const hi = String(entry?.hindi || '');
+          const validHi = isValidHindiText(hi) ? hi : '';
+          if (!Number.isNaN(idx) && entry && (validHi || entry.sanskrit)) {
             normalized[idx] = {
-              hindi: String(entry.hindi || ''),
+              hindi: validHi,
               sanskrit: entry.sanskrit ? String(entry.sanskrit) : undefined,
             };
           }
@@ -228,30 +334,51 @@ export async function fetchClassicBookTranslations(
 
   for (let start = 0; start < missing.length; start += TRANSLATION_BATCH_SIZE) {
     const chunk = missing.slice(start, start + TRANSLATION_BATCH_SIZE);
+    const batchUpdates: Record<number, ClassicSectionTranslation> = {};
+
     try {
       const res = await translateClassicBookBatch(bookId, chapterNumber, chunk);
       const rawMap = res?.data?.translations;
       if (rawMap && typeof rawMap === 'object') {
-        const batchUpdates: Record<number, ClassicSectionTranslation> = {};
         for (const [k, v] of Object.entries(rawMap)) {
           const idx = Number(k);
           const entry = v as any;
-          if (!Number.isNaN(idx) && entry && (entry.hindi || entry.sanskrit)) {
+          const hi = String(entry?.hindi || '').trim();
+          const validHi = isValidHindiText(hi) ? hi : '';
+          if (!Number.isNaN(idx) && entry && (validHi || entry.sanskrit)) {
             const cleanEntry: ClassicSectionTranslation = {
-              hindi: String(entry.hindi || ''),
+              hindi: validHi,
               ...(entry.sanskrit ? { sanskrit: String(entry.sanskrit) } : {}),
             };
             collected[idx] = cleanEntry;
             batchUpdates[idx] = cleanEntry;
           }
         }
-        if (Object.keys(batchUpdates).length > 0) {
-          await writeCachedTranslations(bookId, chapterNumber, batchUpdates);
-        }
       }
     } catch {
-      // Stop further chunks in this pass if backend translation provider fails
-      break;
+      // Fall back to direct translation below for items not returned by backend
+    }
+
+    const stillMissing = chunk.filter((item) => !collected[item.index]?.hindi);
+    if (stillMissing.length > 0) {
+      await Promise.all(
+        stillMissing.map(async (item) => {
+          try {
+            const hi = await translateSingleToHindiFallback(item.text);
+            if (hi) {
+              const entry: ClassicSectionTranslation = { hindi: hi };
+              collected[item.index] = entry;
+              batchUpdates[item.index] = entry;
+            }
+          } catch {
+            // Ignore per-item fallback failure
+          }
+        })
+      );
+    }
+
+    if (Object.keys(batchUpdates).length > 0) {
+      await writeCachedTranslations(bookId, chapterNumber, batchUpdates);
     }
   }
 

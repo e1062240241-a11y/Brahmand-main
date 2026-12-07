@@ -8,12 +8,17 @@ import {
   InteractionManager,
   Platform,
   BackHandler,
+  Modal,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -29,10 +34,14 @@ import { getFestivalList } from '../src/services/api';
 import { useAuthStore } from '../src/store/authStore';
 import { CustomLoader } from '../src/components/CustomLoader';
 import { getFestivalImage } from '../src/constants/festivalImages';
+import { getUpcomingEkadashis, EkadashiEntry } from '../src/data/ekadashiCalendar';
 import {
   syncFestivalReminders,
   toggleAllFestivals,
   getAllFestivalReminders,
+  getEkadashiReminderState,
+  toggleEkadashiReminders,
+  syncEkadashiReminders,
 } from '../src/utils/festivalReminders';
 
 // ============================================================================
@@ -106,6 +115,18 @@ const formatFestivalDate = (dateStr?: string): string => {
     return `${day} ${monthName} ${year}`;
   }
   return dateStr;
+};
+
+const getDaysUntilLabel = (dateStr?: string, isHindi: boolean = false): string => {
+  if (!dateStr) return '';
+  const target = new Date(`${dateStr}T00:00:00`);
+  if (isNaN(target.getTime())) return '';
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  if (diffDays <= 0) return isHindi ? 'आज' : 'Today';
+  if (diffDays === 1) return isHindi ? 'कल' : 'Tomorrow';
+  return isHindi ? `${diffDays} दिन में` : `In ${diffDays} days`;
 };
 
 /**
@@ -323,16 +344,27 @@ const FestivalPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [allRemindersEnabled, setAllRemindersEnabled] = useState<boolean>(false);
   const [isTogglingAll, setIsTogglingAll] = useState<boolean>(false);
+  const [ekadashiEnabled, setEkadashiEnabled] = useState<boolean>(false);
+  const [isTogglingEkadashi, setIsTogglingEkadashi] = useState<boolean>(false);
+  const [showEkadashiModal, setShowEkadashiModal] = useState<boolean>(false);
   const [isTypingComplete, setIsTypingComplete] = useState<boolean>(false);
 
   // Use useRef for mount check to safely guard async calls and avoid state updates after unmount
   const isMountedRef = useRef<boolean>(true);
+  const isHindi = user?.language === 'hi';
+
+  const upcomingEkadashis = useMemo<EkadashiEntry[]>(() => getUpcomingEkadashis(new Date(), 12), []);
+  const nextEkadashi = upcomingEkadashis[0] || null;
 
   const checkGlobalReminderState = useCallback(async () => {
     try {
-      const allReminders = await getAllFestivalReminders();
+      const [allReminders, ekState] = await Promise.all([
+        getAllFestivalReminders(),
+        getEkadashiReminderState(),
+      ]);
       if (isMountedRef.current) {
         setAllRemindersEnabled(Object.keys(allReminders).length > 0);
+        setEkadashiEnabled(ekState.enabled);
       }
     } catch (e) {
       console.warn(e);
@@ -371,6 +403,7 @@ const FestivalPage: React.FC = () => {
           if (isMountedRef.current) {
             checkGlobalReminderState();
             syncFestivalReminders(finalList).catch(console.warn);
+            syncEkadashiReminders(isHindi).catch(console.warn);
           }
         });
       } catch (err) {
@@ -386,9 +419,64 @@ const FestivalPage: React.FC = () => {
     return () => {
       isMountedRef.current = false;
     };
-  }, [checkGlobalReminderState]);
+  }, [checkGlobalReminderState, isHindi]);
 
-  const isHindi = user?.language === 'hi';
+  const showNotificationError = useCallback(
+    (err: any) => {
+      const isPermissionErr =
+        err?.message?.toLowerCase().includes('permission') ||
+        err?.message?.toLowerCase().includes('denied');
+
+      Alert.alert(
+        isHindi ? 'सूचना' : 'Notice',
+        isPermissionErr
+          ? (isHindi
+              ? 'कृपया सेटिंग्स में जाकर Brahmand ऐप के लिए नोटिफिकेशन की अनुमति दें।'
+              : 'Please enable notifications for Brahmand in your device Settings to receive festival reminders.')
+          : (isHindi
+              ? 'रिमाइंडर प्राथमिकताओं को अपडेट करने में असमर्थ। कृपया पुनः प्रयास करें।'
+              : 'Unable to update reminder preferences. Please try again.')
+      );
+    },
+    [isHindi]
+  );
+
+  const handleToggleEkadashi = useCallback(async () => {
+    if (isTogglingEkadashi) return;
+    Haptics.selectionAsync().catch(() => {});
+    setIsTogglingEkadashi(true);
+    try {
+      const enabled = await toggleEkadashiReminders(isHindi);
+      if (isMountedRef.current) {
+        setEkadashiEnabled(enabled);
+      }
+
+      const nextTitle = nextEkadashi
+        ? (isHindi ? nextEkadashi.nameHi : nextEkadashi.name)
+        : (isHindi ? 'एकादशी' : 'Ekadashi');
+      const nextDateText = nextEkadashi ? formatFestivalDate(nextEkadashi.date) : '';
+
+      Alert.alert(
+        enabled
+          ? (isHindi ? '🪷 एकादशी रिमाइंडर चालू हो गया' : '🪷 Ekadashi Reminders Enabled')
+          : (isHindi ? 'एकादशी रिमाइंडर बंद' : 'Ekadashi Reminders Disabled'),
+        enabled
+          ? (isHindi
+              ? `आपको हर आगामी एकादशी (अगली: ${nextTitle}, ${nextDateText}) से एक शाम पहले 8:00 PM और व्रत के दिन सुबह 6:30 AM सूचना मिलेगी।`
+              : `You will be reminded at 8:00 PM on Dashami eve and 6:30 AM on Ekadashi morning (Next: ${nextTitle}, ${nextDateText}).`)
+          : (isHindi
+              ? 'आगामी सभी एकादशी व्रत रिमाइंडर रद्द कर दिए गए हैं।'
+              : 'Scheduled Ekadashi vrat notifications have been cancelled.')
+      );
+    } catch (err: any) {
+      console.warn('[Festivals] Failed to toggle Ekadashi reminders:', err);
+      showNotificationError(err);
+    } finally {
+      if (isMountedRef.current) {
+        setIsTogglingEkadashi(false);
+      }
+    }
+  }, [isTogglingEkadashi, isHindi, nextEkadashi, showNotificationError]);
 
   const handleToggleAll = useCallback(async () => {
     if (isTogglingAll) return;
@@ -410,26 +498,13 @@ const FestivalPage: React.FC = () => {
       );
     } catch (err: any) {
       console.warn('[Festivals] Failed to toggle reminders:', err);
-      const isPermissionErr =
-        err?.message?.toLowerCase().includes('permission') ||
-        err?.message?.toLowerCase().includes('denied');
-
-      Alert.alert(
-        isHindi ? 'सूचना' : 'Notice',
-        isPermissionErr
-          ? (isHindi
-              ? 'कृपया सेटिंग्स में जाकर Brahmand ऐप के लिए नोटिफिकेशन की अनुमति दें।'
-              : 'Please enable notifications for Brahmand in your device Settings to receive festival reminders.')
-          : (isHindi
-              ? 'रिमाइंडर प्राथमिकताओं को अपडेट करने में असमर्थ। कृपया पुनः प्रयास करें।'
-              : 'Unable to update reminder preferences. Please try again.')
-      );
+      showNotificationError(err);
     } finally {
       if (isMountedRef.current) {
         setIsTogglingAll(false);
       }
     }
-  }, [allRemindersEnabled, festivals, isHindi, isTogglingAll]);
+  }, [allRemindersEnabled, festivals, isHindi, isTogglingAll, showNotificationError]);
 
   const handleItemPress = useCallback(
     (index: number) => {
@@ -493,6 +568,91 @@ const FestivalPage: React.FC = () => {
           onTypingComplete={handleTypingComplete}
         />
 
+        {/* Ekadashi Vrat Reminder Banner Card */}
+        {nextEkadashi && (
+          <TouchableOpacity
+            activeOpacity={0.92}
+            style={styles.ekadashiCardWrapper}
+            onPress={() => setShowEkadashiModal(true)}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={isHindi ? 'एकादशी व्रत रिमाइंडर और आगामी तिथियां देखें' : 'View Ekadashi vrat reminder and upcoming dates'}
+          >
+            <LinearGradient
+              colors={['#FFFDF8', '#FFF2DF']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.ekadashiCard}
+            >
+              <View style={styles.ekadashiTopRow}>
+                <View style={styles.ekadashiBadge}>
+                  <Text style={styles.ekadashiBadgeText}>
+                    {isHindi ? '🪷 एकादशी व्रत रिमाइंडर' : '🪷 EKADASHI VRAT REMINDER'}
+                  </Text>
+                </View>
+                <View style={styles.ekadashiCountdownPill}>
+                  <Text style={styles.ekadashiCountdownText}>
+                    {getDaysUntilLabel(nextEkadashi.date, isHindi)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.ekadashiMainRow}>
+                <View style={styles.ekadashiInfoCol}>
+                  <Text style={styles.ekadashiTitle} numberOfLines={1}>
+                    {isHindi ? nextEkadashi.nameHi : nextEkadashi.name}
+                  </Text>
+                  <Text style={styles.ekadashiMeta} numberOfLines={1}>
+                    {formatFestivalDate(nextEkadashi.date)} ·{' '}
+                    {isHindi
+                      ? `${nextEkadashi.lunarMonthHi} ${nextEkadashi.paksha === 'Shukla' ? 'शुक्ल' : 'कृष्ण'} पक्ष`
+                      : `${nextEkadashi.lunarMonth} ${nextEkadashi.paksha} Paksha`}
+                  </Text>
+                  <Text style={styles.ekadashiHint} numberOfLines={1}>
+                    {isHindi ? 'आगामी एकादशी तिथियां देखने के लिए टैप करें ›' : 'Tap to view upcoming Ekadashi dates ›'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[
+                    styles.ekadashiToggleBtn,
+                    ekadashiEnabled && styles.ekadashiToggleBtnActive,
+                  ]}
+                  onPress={handleToggleEkadashi}
+                  disabled={isTogglingEkadashi}
+                  activeOpacity={0.85}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: ekadashiEnabled }}
+                  accessibilityLabel={isHindi ? 'एकादशी रिमाइंडर चालू या बंद करें' : 'Toggle Ekadashi reminder'}
+                >
+                  {isTogglingEkadashi ? (
+                    <ActivityIndicator size="small" color={ekadashiEnabled ? '#FFFFFF' : '#B84A00'} />
+                  ) : (
+                    <>
+                      <Ionicons
+                        name={ekadashiEnabled ? 'notifications' : 'notifications-outline'}
+                        size={16}
+                        color={ekadashiEnabled ? '#FFFFFF' : '#B84A00'}
+                      />
+                      <Text
+                        style={[
+                          styles.ekadashiToggleText,
+                          ekadashiEnabled && styles.ekadashiToggleTextActive,
+                        ]}
+                      >
+                        {ekadashiEnabled
+                          ? (isHindi ? 'चालू' : 'On')
+                          : (isHindi ? 'रिमाइंडर' : 'Remind')}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
+
         {/* Section Heading for Festival List */}
         <View style={styles.festivalsListHeader}>
           <Text style={styles.festivalsListTitle}>
@@ -510,6 +670,10 @@ const FestivalPage: React.FC = () => {
       isHindi,
       handleTypingComplete,
       festivals.length,
+      nextEkadashi,
+      ekadashiEnabled,
+      isTogglingEkadashi,
+      handleToggleEkadashi,
     ]
   );
 
@@ -569,6 +733,112 @@ const FestivalPage: React.FC = () => {
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={listHeader}
         />
+
+        {/* Upcoming Ekadashi Schedule & Reminder Modal */}
+        <Modal
+          visible={showEkadashiModal}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setShowEkadashiModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowEkadashiModal(false)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHandle} />
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>
+                    {isHindi ? '🪷 आगामी एकादशी तिथियां' : '🪷 Upcoming Ekadashi Vrats'}
+                  </Text>
+                  <Text style={styles.modalSubtitle}>
+                    {isHindi
+                      ? 'प्रत्येक एकादशी से 1 दिन पहले 8:00 PM व व्रत सुबह 6:30 AM रिमाइंडर'
+                      : 'Notifies at 8:00 PM on Dashami eve & 6:30 AM on Ekadashi'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.modalCloseBtn}
+                  onPress={() => setShowEkadashiModal(false)}
+                  accessibilityLabel={isHindi ? 'बंद करें' : 'Close'}
+                >
+                  <Ionicons name="close" size={20} color="#4B5563" />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.modalToggleBanner,
+                  ekadashiEnabled && styles.modalToggleBannerActive,
+                ]}
+                onPress={handleToggleEkadashi}
+                disabled={isTogglingEkadashi}
+                activeOpacity={0.85}
+              >
+                <View style={styles.modalToggleLeft}>
+                  <Ionicons
+                    name={ekadashiEnabled ? 'notifications' : 'notifications-outline'}
+                    size={20}
+                    color={ekadashiEnabled ? '#FFFFFF' : '#B84A00'}
+                  />
+                  <Text
+                    style={[
+                      styles.modalToggleBannerText,
+                      ekadashiEnabled && styles.modalToggleBannerTextActive,
+                    ]}
+                  >
+                    {ekadashiEnabled
+                      ? (isHindi ? 'एकादशी रिमाइंडर चालू है' : 'Ekadashi Reminders Active')
+                      : (isHindi ? 'सभी एकादशी के लिए रिमाइंडर चालू करें' : 'Enable Ekadashi Reminders')}
+                  </Text>
+                </View>
+                {isTogglingEkadashi ? (
+                  <ActivityIndicator size="small" color={ekadashiEnabled ? '#FFFFFF' : '#B84A00'} />
+                ) : (
+                  <Text
+                    style={[
+                      styles.modalToggleActionText,
+                      ekadashiEnabled && styles.modalToggleActionTextActive,
+                    ]}
+                  >
+                    {ekadashiEnabled ? (isHindi ? 'बंद करें' : 'Turn Off') : (isHindi ? 'चालू करें' : 'Turn On')}
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.modalListContent}
+              >
+                {upcomingEkadashis.map((ek, idx) => (
+                  <View
+                    key={ek.id}
+                    style={[styles.ekadashiRowCard, idx === 0 && styles.ekadashiRowCardNext]}
+                  >
+                    <View style={styles.ekadashiRowTop}>
+                      <Text style={styles.ekadashiRowTitle}>
+                        {isHindi ? ek.nameHi : ek.name}
+                      </Text>
+                      <View style={styles.ekadashiRowBadge}>
+                        <Text style={styles.ekadashiRowBadgeText}>
+                          {getDaysUntilLabel(ek.date, isHindi)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.ekadashiRowDate}>
+                      {formatFestivalDate(ek.date)} ·{' '}
+                      {isHindi
+                        ? `${ek.lunarMonthHi} ${ek.paksha === 'Shukla' ? 'शुक्ल' : 'कृष्ण'} पक्ष`
+                        : `${ek.lunarMonth} ${ek.paksha} Paksha`}
+                    </Text>
+                    <Text style={styles.ekadashiRowDesc}>
+                      {isHindi ? ek.significanceHi : ek.significance}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     </LinearGradient>
   );
@@ -760,6 +1030,237 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#6B7280',
     fontWeight: '600',
+  },
+  ekadashiCardWrapper: {
+    marginBottom: 18,
+    borderRadius: 22,
+    shadowColor: '#B45309',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  ekadashiCard: {
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#F3D4A8',
+  },
+  ekadashiTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  ekadashiBadge: {
+    backgroundColor: '#FFE8CC',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  ekadashiBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#9A3412',
+    letterSpacing: 0.4,
+  },
+  ekadashiCountdownPill: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  ekadashiCountdownText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  ekadashiMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  ekadashiInfoCol: {
+    flex: 1,
+  },
+  ekadashiTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#1F2937',
+  },
+  ekadashiMeta: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#6B4E3D',
+    marginTop: 3,
+  },
+  ekadashiHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#C2410C',
+    marginTop: 6,
+  },
+  ekadashiToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#FFEAD5',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+  },
+  ekadashiToggleBtnActive: {
+    backgroundColor: '#E65100',
+    borderColor: '#E65100',
+  },
+  ekadashiToggleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#B84A00',
+  },
+  ekadashiToggleTextActive: {
+    color: '#FFFFFF',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFBF5',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingTop: 10,
+    paddingHorizontal: 20,
+    maxHeight: '82%',
+    paddingBottom: 24,
+  },
+  modalHandle: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#D6C7B8',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#1F2937',
+  },
+  modalSubtitle: {
+    fontSize: 12.5,
+    color: '#6B7280',
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F3ECE4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalToggleBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFF0DD',
+    borderWidth: 1,
+    borderColor: '#FDBA74',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 14,
+  },
+  modalToggleBannerActive: {
+    backgroundColor: '#E65100',
+    borderColor: '#E65100',
+  },
+  modalToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  modalToggleBannerText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#9A3412',
+  },
+  modalToggleBannerTextActive: {
+    color: '#FFFFFF',
+  },
+  modalToggleActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  modalToggleActionTextActive: {
+    color: '#FFEAD5',
+  },
+  modalListContent: {
+    paddingBottom: 16,
+    gap: 10,
+  },
+  ekadashiRowCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#EFE4D8',
+  },
+  ekadashiRowCardNext: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FDBA74',
+  },
+  ekadashiRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  ekadashiRowTitle: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#1F2937',
+    flex: 1,
+  },
+  ekadashiRowBadge: {
+    backgroundColor: '#FFEAD5',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  ekadashiRowBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  ekadashiRowDate: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#7C5A46',
+    marginTop: 4,
+  },
+  ekadashiRowDesc: {
+    fontSize: 12.5,
+    color: '#57534E',
+    marginTop: 5,
+    lineHeight: 18,
   },
 });
 

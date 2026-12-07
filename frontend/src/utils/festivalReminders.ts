@@ -2,9 +2,18 @@ import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { NAVRATRI_DAY_NOTIFICATIONS } from '../data/navdurgaDaysData';
+import { getUpcomingEkadashis, EkadashiEntry } from '../data/ekadashiCalendar';
 import { detectUserMoonCity } from './karwaMoonrise';
 
 const STORAGE_KEY = '@festival_reminders';
+const EKADASHI_STORAGE_KEY = '@ekadashi_reminders';
+const EKADASHI_SCHEDULE_WINDOW = 8;
+
+export interface EkadashiReminderState {
+  enabled: boolean;
+  scheduledDates: string[];
+  notificationIds: string[];
+}
 
 interface ReminderState {
   enabled: boolean;
@@ -770,6 +779,215 @@ export async function toggleAllFestivals(
 
   if (changed) {
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(allReminders));
+  }
+}
+
+// ============================================================================
+// EKADASHI VRAT REMINDERS (24–25 Ekadashis/year)
+// ============================================================================
+
+let ekadashiReminderCache: EkadashiReminderState | null = null;
+
+export async function getEkadashiReminderState(): Promise<EkadashiReminderState> {
+  try {
+    if (ekadashiReminderCache !== null) {
+      return ekadashiReminderCache;
+    }
+    const raw = await AsyncStorage.getItem(EKADASHI_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      ekadashiReminderCache = {
+        enabled: Boolean(parsed?.enabled),
+        scheduledDates: Array.isArray(parsed?.scheduledDates) ? parsed.scheduledDates : [],
+        notificationIds: Array.isArray(parsed?.notificationIds) ? parsed.notificationIds : [],
+      };
+      return ekadashiReminderCache;
+    }
+  } catch (e) {
+    console.warn('[EkadashiReminders] Failed to read state:', e);
+  }
+  const empty: EkadashiReminderState = { enabled: false, scheduledDates: [], notificationIds: [] };
+  ekadashiReminderCache = empty;
+  return empty;
+}
+
+async function saveEkadashiReminderState(state: EkadashiReminderState): Promise<void> {
+  ekadashiReminderCache = state;
+  try {
+    await AsyncStorage.setItem(EKADASHI_STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn('[EkadashiReminders] Failed to save state:', e);
+  }
+}
+
+async function scheduleSingleEkadashi(
+  entry: EkadashiEntry,
+  isHindi: boolean
+): Promise<string[]> {
+  const ekDate = new Date(`${entry.date}T00:00:00`);
+  if (isNaN(ekDate.getTime())) return [];
+
+  const now = new Date();
+  const ids: string[] = [];
+  const notifData = {
+    type: 'festival_reminder',
+    subType: 'ekadashi',
+    ekadashiId: entry.id,
+    route: '/festivals',
+  };
+
+  const titleName = isHindi ? entry.nameHi : entry.name;
+  const pakshaText = isHindi
+    ? `${entry.lunarMonthHi} ${entry.paksha === 'Shukla' ? 'शुक्ल' : 'कृष्ण'} पक्ष`
+    : `${entry.lunarMonth} ${entry.paksha} Paksha`;
+
+  // 1. Dashami Eve (Day before Ekadashi at 8:00 PM)
+  const eve8PM = new Date(ekDate.getTime() - 24 * 60 * 60 * 1000);
+  eve8PM.setHours(20, 0, 0, 0);
+  if (eve8PM > now) {
+    const id = await scheduleLocalNotif(
+      isHindi ? `🙏 कल है ${titleName}` : `🙏 Tomorrow is ${titleName}`,
+      isHindi
+        ? `दशमी नियम का पालन करें — कल ${pakshaText} एकादशी व्रत है।`
+        : `Prepare for ${pakshaText} fasting tomorrow — ${entry.significance}`,
+      notifData,
+      eve8PM,
+      `ekadashi_eve_${entry.date}`
+    );
+    if (id) ids.push(id);
+  }
+
+  // 2. Ekadashi Morning (6:30 AM)
+  const morning630AM = new Date(ekDate.getTime());
+  morning630AM.setHours(6, 30, 0, 0);
+  if (morning630AM > now) {
+    const id = await scheduleLocalNotif(
+      isHindi ? `🪷 पावन ${titleName}` : `🪷 Sacred ${titleName} Today`,
+      isHindi
+        ? `ॐ नमो भगवते वासुदेवाय 🙏 आज ${pakshaText} एकादशी व्रत है।`
+        : `Om Namo Bhagavate Vasudevaya 🙏 Observe ${pakshaText} Ekadashi Vrat today.`,
+      notifData,
+      morning630AM,
+      `ekadashi_day_${entry.date}`
+    );
+    if (id) ids.push(id);
+  }
+
+  // 3. Immediate fallback if enabled on Dashami eve (after 8 PM) or Ekadashi day (after 6:30 AM, before 10 PM)
+  const isToday = now.toDateString() === ekDate.toDateString();
+  const isTomorrow = now.toDateString() === new Date(ekDate.getTime() - 24 * 60 * 60 * 1000).toDateString();
+  if ((isToday || isTomorrow) && ids.length === 0 && now.getHours() < 22) {
+    const immediateTrigger = new Date(now.getTime() + 10 * 1000);
+    const id = await scheduleLocalNotif(
+      isToday
+        ? (isHindi ? `🪷 पावन ${titleName}` : `🪷 Today is ${titleName}`)
+        : (isHindi ? `🙏 कल है ${titleName}` : `🙏 Tomorrow is ${titleName}`),
+      isHindi
+        ? `${pakshaText} एकादशी — ${entry.significanceHi}`
+        : `${pakshaText} Ekadashi — ${entry.significance}`,
+      notifData,
+      immediateTrigger,
+      `ekadashi_immediate_${entry.date}`
+    );
+    if (id) ids.push(id);
+  }
+
+  return ids;
+}
+
+export async function toggleEkadashiReminders(isHindi: boolean = false): Promise<boolean> {
+  const { status: existingStatus } = await Notifications.getPermissionsAsync();
+  let finalStatus = existingStatus;
+  if (existingStatus !== 'granted') {
+    const { status } = await Notifications.requestPermissionsAsync();
+    finalStatus = status;
+  }
+  if (finalStatus !== 'granted') {
+    throw new Error('Permission not granted');
+  }
+
+  const current = await getEkadashiReminderState();
+  if (current.enabled) {
+    for (const notifId of current.notificationIds) {
+      try {
+        await Notifications.cancelScheduledNotificationAsync(notifId);
+      } catch (_) {}
+    }
+    await saveEkadashiReminderState({
+      enabled: false,
+      scheduledDates: [],
+      notificationIds: [],
+    });
+    return false;
+  }
+
+  const upcoming = getUpcomingEkadashis(new Date(), EKADASHI_SCHEDULE_WINDOW);
+  if (upcoming.length === 0) {
+    throw new Error('No upcoming Ekadashi dates available.');
+  }
+
+  const allIds: string[] = [];
+  const scheduledDates: string[] = [];
+  for (const entry of upcoming) {
+    const ids = await scheduleSingleEkadashi(entry, isHindi);
+    if (ids.length > 0) {
+      allIds.push(...ids);
+      scheduledDates.push(entry.date);
+    }
+  }
+
+  if (allIds.length === 0) {
+    throw new Error('No upcoming Ekadashi notification times available.');
+  }
+
+  await saveEkadashiReminderState({
+    enabled: true,
+    scheduledDates,
+    notificationIds: allIds,
+  });
+  return true;
+}
+
+export async function syncEkadashiReminders(isHindi: boolean = false): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const current = await getEkadashiReminderState();
+    if (!current.enabled) return;
+
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const upcoming = getUpcomingEkadashis(new Date(), EKADASHI_SCHEDULE_WINDOW);
+    const targetDates = upcoming.map((e) => e.date);
+    const sameWindow =
+      targetDates.length === current.scheduledDates.length &&
+      targetDates.every((d, i) => d === current.scheduledDates[i]);
+
+    if (sameWindow && current.notificationIds.length > 0) return;
+
+    for (const notifId of current.notificationIds) {
+      try {
+        await Notifications.cancelScheduledNotificationAsync(notifId);
+      } catch (_) {}
+    }
+
+    const allIds: string[] = [];
+    const scheduledDates: string[] = [];
+    for (const entry of upcoming) {
+      const ids = await scheduleSingleEkadashi(entry, isHindi);
+      if (ids.length > 0) {
+        allIds.push(...ids);
+        scheduledDates.push(entry.date);
+      }
+    }
+
+    await saveEkadashiReminderState({
+      enabled: true,
+      scheduledDates,
+      notificationIds: allIds,
+    });
+  } catch (e) {
+    console.warn('[EkadashiReminders] Sync failed:', e);
   }
 }
 

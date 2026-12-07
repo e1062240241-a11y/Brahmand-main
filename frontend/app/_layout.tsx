@@ -13,7 +13,7 @@ import { hydrateCommunityScreenCaches } from '../src/store/chatStore';
 import { startAuthStateListener } from '../src/services/firebase/authService';
 import { addNotificationResponseReceivedListener, addNotificationReceivedListener, getLastNotificationResponse } from '../src/services/pushNotifications';
 import { sendDirectMessage, getCommunities, getCircles, getConversations, discoverCommunities, getFestivalList } from '../src/services/api';
-import { syncFestivalReminders } from '../src/utils/festivalReminders';
+import { syncFestivalReminders, syncEkadashiReminders } from '../src/utils/festivalReminders';
 import { getAllMutedConversations } from '../src/services/mutedChats';
 import { COLORS } from '../src/constants/theme';
 import { useAdminStore } from '../src/store/adminStore';
@@ -950,6 +950,9 @@ export default function RootLayout() {
       getFestivalList().then((res) => {
         if (res?.data && Array.isArray(res.data)) {
           syncFestivalReminders(res.data).catch((err) => console.warn('[FestivalPush] Startup sync failed:', err));
+          syncEkadashiReminders(useAuthStore.getState().user?.language === 'hi').catch((err) =>
+            console.warn('[EkadashiPush] Startup sync failed:', err)
+          );
           
           // Check if today is a festival and show a toast notification & message once per day
           const now = new Date();
