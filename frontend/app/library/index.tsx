@@ -4,14 +4,17 @@ import {
   View,
   Text,
   StyleSheet,
-  Image,
   TouchableOpacity,
   ScrollView,
   TextInput,
   Platform,
   Dimensions,
   Pressable,
+  AppState,
+  FlatList,
+  Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -23,10 +26,11 @@ import Animated, {
   Extrapolation,
   Easing,
   SharedValue,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter, Stack } from 'expo-router';
+import { useRouter, useFocusEffect, useIsFocused, Stack } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FONTS } from '../../src/constants/theme';
@@ -69,17 +73,11 @@ const ChevronItem = React.memo(function ChevronItem({
   );
 });
 
-const FlowingForwardArrows = React.memo(function FlowingForwardArrows() {
-  const waveProgress = useSharedValue(0);
-
-  useEffect(() => {
-    waveProgress.value = withRepeat(
-      withTiming(1, { duration: 1200, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [waveProgress]);
-
+const FlowingForwardArrows = React.memo(function FlowingForwardArrows({
+  waveProgress,
+}: {
+  waveProgress: SharedValue<number>;
+}) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingRight: 10, paddingLeft: 4 }}>
       <Ionicons name="chevron-forward" size={16} color="#FF6B00" style={{ marginRight: -3 }} />
@@ -95,21 +93,60 @@ const MANDALA_ANGLES = Array.from({ length: 12 }, (_, i) => i * 30);
 
 const SacredMandalaWatermark = React.memo(function SacredMandalaWatermark() {
   return (
-    <View style={styles.mandalaBackdrop} pointerEvents="none">
+    <View
+      style={styles.mandalaBackdrop}
+      pointerEvents="none"
+      renderToHardwareTextureAndroid
+      shouldRasterizeIOS
+    >
       <Svg width={280} height={280} viewBox="0 0 280 280">
-        <G stroke="#FFF7EE" strokeOpacity={0.22} fill="none">
-          <Circle cx={140} cy={140} r={126} strokeWidth={1.2} strokeDasharray="4 6" />
-          <Circle cx={140} cy={140} r={104} strokeWidth={1} />
-          <Circle cx={140} cy={140} r={74} strokeWidth={1} strokeDasharray="3 5" />
-          <Circle cx={140} cy={140} r={42} strokeWidth={1.2} />
+        {/* Warm luminous cream layer for top saffron gradient */}
+        <G stroke="#FFF8EE" strokeOpacity={0.36} fill="none">
+          <Circle cx={140} cy={140} r={132} strokeWidth={1.1} strokeDasharray="3 6" />
+          <Circle cx={140} cy={140} r={124} strokeWidth={1.2} />
+          <Circle cx={140} cy={140} r={98} strokeWidth={1.1} />
+          <Circle cx={140} cy={140} r={54} strokeWidth={1} strokeDasharray="2 4" />
+          <Circle cx={140} cy={140} r={46} strokeWidth={1.1} />
+          <Circle cx={140} cy={140} r={14} strokeWidth={1.2} />
+          <Circle cx={140} cy={140} r={4} fill="#FFF8EE" fillOpacity={0.36} stroke="none" />
+
           {MANDALA_ANGLES.map((deg) => (
-            <G key={deg} rotation={deg} origin="140, 140">
+            <G key={`primary-${deg}`} rotation={deg} origin="140, 140">
+              {/* Inner 12-petal lotus (r=14 to r=44) */}
               <Path
-                d="M140 36 C152 62, 152 84, 140 104 C128 84, 128 62, 140 36 Z"
+                d="M140 126 C146 112, 146 102, 140 96 C134 102, 134 112, 140 126 Z"
                 strokeWidth={1.1}
               />
+              {/* Main 12-petal sacred lotus (r=54 to r=96) */}
               <Path
-                d="M140 16 C148 28, 148 38, 140 48 C132 38, 132 28, 140 16 Z"
+                d="M140 86 C153 68, 151 52, 140 44 C129 52, 127 68, 140 86 Z"
+                strokeWidth={1.25}
+              />
+              {/* Outer bindu dot */}
+              <Circle cx={140} cy={12} r={1.8} fill="#FFF8EE" fillOpacity={0.36} stroke="none" />
+            </G>
+          ))}
+
+          {MANDALA_ANGLES.map((deg) => (
+            <G key={`outer-${deg}`} rotation={deg + 15} origin="140, 140">
+              {/* Staggered outer 12-petal crown (r=98 to r=122) */}
+              <Path
+                d="M140 42 C148 30, 146 22, 140 18 C134 22, 132 30, 140 42 Z"
+                strokeWidth={1.05}
+              />
+            </G>
+          ))}
+        </G>
+
+        {/* Subtle warm copper accent so lower petals remain visible over cream */}
+        <G stroke="#9A3412" strokeOpacity={0.11} fill="none">
+          <Circle cx={140} cy={140} r={124} strokeWidth={0.9} />
+          <Circle cx={140} cy={140} r={98} strokeWidth={0.9} />
+          <Circle cx={140} cy={140} r={46} strokeWidth={0.9} />
+          {MANDALA_ANGLES.map((deg) => (
+            <G key={`accent-${deg}`} rotation={deg} origin="140, 140">
+              <Path
+                d="M140 86 C153 68, 151 52, 140 44 C129 52, 127 68, 140 86 Z"
                 strokeWidth={0.9}
               />
             </G>
@@ -128,6 +165,10 @@ const mahabharataCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/feature
 const rigvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_2.webp' };
 const ramayanCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_5.webp' };
 const yajurvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' };
+const garudaPuranaCover = require('../../assets/images/library/garuda_puran.webp');
+const deviBhagavatamCover = require('../../assets/images/library/devi_bhagavatam.webp');
+const advaitaBodhaDeepikaCover = require('../../assets/images/library/advaita_bodha_deepika.webp');
+const scienceOfBreathCover = require('../../assets/images/library/science_of_breath.webp');
 const diyaImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_diya_new.webp' };
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -147,10 +188,11 @@ interface LibraryBookItem {
   title: string;
   titleHi: string;
   subtitle: string;
-  cover: { uri: string };
+  cover: any;
   route: string;
   category: 'epics' | 'vedic';
   hasTranslations: boolean;
+  badgeLabel?: string;
   keywords: string;
 }
 
@@ -244,7 +286,61 @@ const BOOKS: LibraryBookItem[] = [
     hasTranslations: true,
     keywords: 'atharvaved atharvaveda veda अथर्ववेद वेद',
   },
+  {
+    id: 'garuda-purana',
+    title: 'Garuda Purana',
+    titleHi: 'गरुड़ पुराण',
+    subtitle: 'SĀRODDHĀRA · VISHNU & GARUDA',
+    cover: garudaPuranaCover,
+    route: '/library/book/garuda-purana',
+    category: 'epics',
+    hasTranslations: false,
+    badgeLabel: 'EN · Audio',
+    keywords: 'garuda purana garud saroddhara vishnu dharma liberation गरुड़ पुराण',
+  },
 ];
+
+interface UpcomingBookItem {
+  id: string;
+  title: string;
+  titleHi: string;
+  subtitle: string;
+  cover: any;
+  category: 'epics' | 'vedic';
+  keywords: string;
+}
+
+const UPCOMING_BOOKS: UpcomingBookItem[] = [
+  {
+    id: 'devi-bhagavatam',
+    title: 'Sri Devi Bhagavatam',
+    titleHi: 'देवी भागवत महापुराण',
+    subtitle: '12 SKANDHAS · DIVINE MOTHER',
+    cover: deviBhagavatamCover,
+    category: 'epics',
+    keywords: 'devi bhagavatam bhagavata purana shakti durga gayatri देवी भागवत',
+  },
+  {
+    id: 'advaita-bodha-deepika',
+    title: 'Advaita Bodha Deepika',
+    titleHi: 'अद्वैत बोध दीपिका',
+    subtitle: 'LAMP OF NON-DUAL KNOWLEDGE',
+    cover: advaitaBodhaDeepikaCover,
+    category: 'vedic',
+    keywords: 'advaita bodha deepika vedanta non dual self atman brahman अद्वैत बोध दीपिका',
+  },
+  {
+    id: 'science-of-breath',
+    title: 'Science of Breath',
+    titleHi: 'प्राण और श्वास विज्ञान',
+    subtitle: 'YOGIC PRĀṆĀYĀMA PHILOSOPHY',
+    cover: scienceOfBreathCover,
+    category: 'vedic',
+    keywords: 'science of breath pranayama prana yoga breathing yogi प्राण श्वास',
+  },
+];
+
+const UPCOMING_BOOK_IDS = new Set(UPCOMING_BOOKS.map((b) => b.id));
 
 const BOOK_COVERS: Record<string, any> = {
   atharvaved: atharvavedCover,
@@ -256,6 +352,10 @@ const BOOK_COVERS: Record<string, any> = {
   ramcharitmanas: ramcharitmanasCover,
   'bhagvad-geeta': geetaCover,
   gita: geetaCover,
+  'garuda-purana': garudaPuranaCover,
+  'devi-bhagavatam': deviBhagavatamCover,
+  'advaita-bodha-deepika': advaitaBodhaDeepikaCover,
+  'science-of-breath': scienceOfBreathCover,
 };
 
 // ── 3D Parallax Book Card ───────────────────────────────────────────────────
@@ -266,8 +366,8 @@ const ParallaxBookCard = React.memo(function ParallaxBookCard({
   progressPercent,
   isSaved,
   isHindi,
-  onPress,
-  onToggleSave,
+  onPressRoute,
+  onToggleSaveId,
 }: {
   book: LibraryBookItem;
   index: number;
@@ -275,8 +375,8 @@ const ParallaxBookCard = React.memo(function ParallaxBookCard({
   progressPercent: number;
   isSaved: boolean;
   isHindi: boolean;
-  onPress: () => void;
-  onToggleSave: () => void;
+  onPressRoute: (route: string) => void;
+  onToggleSaveId: (id: string) => void;
 }) {
   const animStyle = useAnimatedStyle(() => {
     'worklet';
@@ -306,9 +406,15 @@ const ParallaxBookCard = React.memo(function ParallaxBookCard({
 
   return (
     <Animated.View style={[styles.bookCard, animStyle]}>
-      <TouchableOpacity onPress={onPress} activeOpacity={0.92}>
+      <TouchableOpacity onPress={() => onPressRoute(book.route)} activeOpacity={0.92}>
         <View style={styles.coverBox}>
-          <Image source={book.cover} style={styles.coverImg} resizeMode="cover" />
+          <Image
+            source={book.cover}
+            style={styles.coverImg}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={120}
+          />
 
           {/* Subtle 3D Book Spine Shadow & Edge Highlight */}
           <LinearGradient
@@ -330,20 +436,20 @@ const ParallaxBookCard = React.memo(function ParallaxBookCard({
           {/* Top-left Language / Audio Badge */}
           <View style={styles.langPillBadge}>
             <Ionicons
-              name={book.hasTranslations ? 'volume-high' : 'book-outline'}
+              name={book.hasTranslations || book.badgeLabel ? 'volume-high' : 'book-outline'}
               size={10}
               color="#FFF6E9"
               style={{ marginRight: 4 }}
             />
             <Text style={styles.langPillText}>
-              {book.hasTranslations ? 'HI · EN' : (isHindi ? 'मूल पाठ' : 'Sanskrit')}
+              {book.badgeLabel ? book.badgeLabel : book.hasTranslations ? 'HI · EN' : (isHindi ? 'मूल पाठ' : 'Sanskrit')}
             </Text>
           </View>
 
           {/* Heart / Favourite */}
           <TouchableOpacity
             style={styles.heartBtn}
-            onPress={onToggleSave}
+            onPress={() => onToggleSaveId(book.id)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Ionicons
@@ -379,6 +485,7 @@ const ParallaxBookCard = React.memo(function ParallaxBookCard({
 function LibraryPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const language = useLanguageStore((state) => state.language);
   const isHindi = language === 'hi';
 
@@ -389,46 +496,48 @@ function LibraryPage() {
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [showCursorCircle, setShowCursorCircle] = useState(false);
   const [cursorX, setCursorX] = useState(0);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const [renderTimestamp, setRenderTimestamp] = useState(() => Date.now());
 
   const [isSpotlightSpeaking, setIsSpotlightSpeaking] = useState(false);
 
   const lastTapRef = useRef(0);
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shelfListRef = useRef<FlatList<LibraryBookItem>>(null);
   const scrollX = useSharedValue(0);
   const diyaGlow = useSharedValue(0);
+  const waveProgress = useSharedValue(0);
 
   const progresses = useLibraryStore(s => s.progresses);
-  const observedProgress = useMemo(() => {
-    const books = Object.values(progresses || {});
-    return books.sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
-  }, [progresses]);
 
   const recentBooks = useMemo(() => {
-    const recent = (observedProgress || []).map((p: any) => {
-      const bookId = p.bookId || p.id;
-      return {
-        id: bookId === 'gita' ? 'bhagvad-geeta' : bookId,
-        chapterName: p.chapterName,
-        chapterNum: p.chapterNum,
-        lastReadPage: p.lastReadPage,
-        totalPages: p.totalPages,
-        progressPercent: p.progressPercent,
-        lastOpenedTime: p.lastOpenedTime,
-      };
-    });
+    const sorted = Object.values(progresses || {})
+      .map((p: any) => {
+        const bookId = p.bookId || p.id;
+        return {
+          id: bookId === 'gita' ? 'bhagvad-geeta' : bookId,
+          chapterName: p.chapterName,
+          chapterNum: p.chapterNum,
+          lastReadPage: p.lastReadPage,
+          totalPages: p.totalPages,
+          progressPercent: Number(p.progressPercent) || 0,
+          lastOpenedTime: Number(p.lastOpenedTime) || 0,
+        };
+      })
+      .sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
 
-    recent.sort((a, b) => b.lastOpenedTime - a.lastOpenedTime);
     const seenIds = new Set<string>();
-    return recent.filter(b => {
-      if (seenIds.has(b.id)) return false;
+    return sorted.filter((b) => {
+      if (UPCOMING_BOOK_IDS.has(b.id) || seenIds.has(b.id)) return false;
       seenIds.add(b.id);
       return true;
     });
-  }, [observedProgress]);
+  }, [progresses]);
 
   const progressByBookId = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of recentBooks) {
-      map[item.id] = Number(item.progressPercent) || 0;
+      map[item.id] = item.progressPercent;
     }
     return map;
   }, [recentBooks]);
@@ -446,8 +555,22 @@ function LibraryPage() {
       .catch(() => {});
   }, []);
 
-  // Gentle breathing Diya halo animation
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Gentle breathing Diya halo & shared Continue Reading arrow wave — paused when blurred/backgrounded
+  const hasRecentBooks = recentBooks.length > 0;
+  useEffect(() => {
+    if (!isFocused || !appActive) {
+      cancelAnimation(diyaGlow);
+      cancelAnimation(waveProgress);
+      return;
+    }
+
     diyaGlow.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
@@ -456,7 +579,22 @@ function LibraryPage() {
       -1,
       true
     );
-  }, [diyaGlow]);
+
+    if (hasRecentBooks) {
+      waveProgress.value = withRepeat(
+        withTiming(1, { duration: 1200, easing: Easing.linear }),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(waveProgress);
+    }
+
+    return () => {
+      cancelAnimation(diyaGlow);
+      cancelAnimation(waveProgress);
+    };
+  }, [isFocused, appActive, hasRecentBooks, diyaGlow, waveProgress]);
 
   const diyaHaloStyle = useAnimatedStyle(() => {
     const scale = interpolate(diyaGlow.value, [0, 1], [1, 1.18]);
@@ -478,9 +616,27 @@ function LibraryPage() {
     });
   }, [language]);
 
-  // Stop spotlight audio on unmount
+  // Stop spotlight audio on blur/navigation or unmount
+  const spotlightSessionRef = useRef(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setRenderTimestamp(Date.now());
+      return () => {
+        spotlightSessionRef.current += 1;
+        setIsSpotlightSpeaking(false);
+        gitaSpeechService.stop().catch(() => {});
+      };
+    }, [])
+  );
+
   useEffect(() => {
     return () => {
+      if (cursorTimerRef.current) {
+        clearTimeout(cursorTimerRef.current);
+        cursorTimerRef.current = null;
+      }
+      spotlightSessionRef.current += 1;
       gitaSpeechService.stop().catch(() => {});
     };
   }, []);
@@ -488,17 +644,32 @@ function LibraryPage() {
   const toggleSaveBook = useCallback((id: string) => {
     setSaved(prev => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
       AsyncStorage.setItem(SAVED_BOOKS_STORAGE_KEY, JSON.stringify(Array.from(next))).catch(() => {});
       return next;
     });
   }, []);
 
+  const handleOpenBookRoute = useCallback(
+    (route: string) => {
+      router.push(route as any);
+    },
+    [router]
+  );
+
   const handleSearchPress = () => {
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
       setShowCursorCircle(true);
-      setTimeout(() => setShowCursorCircle(false), 800);
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
+      cursorTimerRef.current = setTimeout(() => {
+        cursorTimerRef.current = null;
+        setShowCursorCircle(false);
+      }, 800);
     }
     lastTapRef.current = now;
   };
@@ -528,27 +699,81 @@ function LibraryPage() {
     });
   }, [debouncedQuery, activeCategory, saved]);
 
+  const upcomingBooks = useMemo(() => {
+    if (activeCategory === 'saved') return [];
+    const q = debouncedQuery.trim().toLowerCase();
+    return UPCOMING_BOOKS.filter((b) => {
+      if (activeCategory === 'epics' && b.category !== 'epics') return false;
+      if (activeCategory === 'vedic' && b.category !== 'vedic') return false;
+      if (!q) return true;
+      return (
+        b.title.toLowerCase().includes(q) ||
+        b.titleHi.toLowerCase().includes(q) ||
+        b.subtitle.toLowerCase().includes(q) ||
+        b.keywords.toLowerCase().includes(q)
+      );
+    });
+  }, [debouncedQuery, activeCategory]);
+
+  const handleUpcomingBookPress = useCallback(
+    (item: UpcomingBookItem) => {
+      const bookTitle = isHindi ? item.titleHi : item.title;
+      Alert.alert(
+        isHindi ? '🪔 शीघ्र आ रहा है' : '🪔 Coming Soon',
+        isHindi
+          ? `${bookTitle} जल्द ही ब्रह्मांड पुस्तकालय में उपलब्ध होगा।`
+          : `${bookTitle} will be available soon in Brahmand Library.`
+      );
+    },
+    [isHindi]
+  );
+
   const activeVerse = useMemo(() => getThoughtOfTheDay(), []);
 
-  const handleToggleSpotlightAudio = useCallback(async () => {
+  const handleToggleSpotlightAudio = useCallback(() => {
     if (isSpotlightSpeaking) {
-      await gitaSpeechService.stop();
+      spotlightSessionRef.current += 1;
       setIsSpotlightSpeaking(false);
+      gitaSpeechService.stop().catch(() => {});
       return;
     }
+    const sessionId = ++spotlightSessionRef.current;
     setIsSpotlightSpeaking(true);
-    await gitaSpeechService.speak({
-      text: activeVerse.original,
-      secondaryText: isHindi ? `भावार्थ: ${activeVerse.hindi}` : `Meaning: ${activeVerse.english}`,
-      type: 'sanskrit',
-      rate: 0.85,
-      voiceGender: 'female',
-      onStart: () => setIsSpotlightSpeaking(true),
-      onDone: () => setIsSpotlightSpeaking(false),
-      onStopped: () => setIsSpotlightSpeaking(false),
-      onError: () => setIsSpotlightSpeaking(false),
-    });
+    gitaSpeechService
+      .speak({
+        text: activeVerse.original,
+        secondaryText: isHindi ? `भावार्थ: ${activeVerse.hindi}` : `Meaning: ${activeVerse.english}`,
+        type: 'sanskrit',
+        rate: 0.85,
+        voiceGender: 'female',
+        onStart: () => {
+          if (spotlightSessionRef.current !== sessionId) return;
+          setIsSpotlightSpeaking(true);
+        },
+        onDone: () => {
+          if (spotlightSessionRef.current !== sessionId) return;
+          setIsSpotlightSpeaking(false);
+        },
+        onStopped: () => {
+          if (spotlightSessionRef.current !== sessionId) return;
+          setIsSpotlightSpeaking(false);
+        },
+        onError: () => {
+          if (spotlightSessionRef.current !== sessionId) return;
+          setIsSpotlightSpeaking(false);
+        },
+      })
+      .catch(() => {
+        if (spotlightSessionRef.current === sessionId) {
+          setIsSpotlightSpeaking(false);
+        }
+      });
   }, [isSpotlightSpeaking, activeVerse, isHindi]);
+
+  // Reset shelf scroll position when filter or search query changes so filtered lists never appear scrolled blank
+  useEffect(() => {
+    shelfListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCategory, debouncedQuery]);
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -556,16 +781,41 @@ function LibraryPage() {
     },
   });
 
+  const renderShelfItem = useCallback(
+    ({ item, index }: { item: LibraryBookItem; index: number }) => (
+      <ParallaxBookCard
+        book={item}
+        index={index}
+        scrollX={scrollX}
+        progressPercent={progressByBookId[item.id] || 0}
+        isSaved={saved.has(item.id)}
+        isHindi={isHindi}
+        onPressRoute={handleOpenBookRoute}
+        onToggleSaveId={toggleSaveBook}
+      />
+    ),
+    [scrollX, progressByBookId, saved, isHindi, handleOpenBookRoute, toggleSaveBook]
+  );
+
+  const getShelfItemLayout = useCallback(
+    (_: ArrayLike<LibraryBookItem> | null | undefined, index: number) => ({
+      length: CARD_STEP,
+      offset: CARD_STEP * index,
+      index,
+    }),
+    []
+  );
+
   const CATEGORIES: { key: BookCategory; labelHi: string; labelEn: string }[] = [
     { key: 'all', labelHi: 'सभी ग्रंथ', labelEn: 'All' },
-    { key: 'epics', labelHi: 'महाकाव्य व गीता', labelEn: 'Epics & Gita' },
-    { key: 'vedic', labelHi: 'वेद व उपनिषद', labelEn: 'Vedas & Upanishads' },
+    { key: 'epics', labelHi: 'महाकाव्य व पुराण', labelEn: 'Epics & Puranas' },
+    { key: 'vedic', labelHi: 'वेद, वेदांत व योग', labelEn: 'Vedas & Yoga' },
     { key: 'saved', labelHi: `पसंदीदा${saved.size > 0 ? ` (${saved.size})` : ''}`, labelEn: `Saved${saved.size > 0 ? ` (${saved.size})` : ''}` },
   ];
 
   return (
     <View style={{ flex: 1, backgroundColor: '#FF8D57' }}>
-      <Stack.Screen options={{ animation: 'slide_from_right', headerShown: false }} />
+      <Stack.Screen options={{ headerShown: false }} />
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
         <LinearGradient
           colors={['#FF8D57', '#EA9B76', '#FFEEE5']}
@@ -592,13 +842,7 @@ function LibraryPage() {
                 {isHindi ? 'सनातन ज्ञान एवं स्वाध्याय' : 'Sanatan Wisdom & Swadhyaya'}
               </Text>
             </View>
-            <TouchableOpacity
-              style={styles.headerActionBtn}
-              onPress={() => router.push('/library/featured' as any)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="grid-outline" size={20} color={DARK} />
-            </TouchableOpacity>
+            <View style={styles.headerSpacer} />
           </View>
 
           <ScrollView
@@ -723,7 +967,12 @@ function LibraryPage() {
                     <View style={styles.diyaContainer}>
                       <Animated.View style={[styles.diyaHalo, diyaHaloStyle]} />
                       <View style={styles.diyaRing}>
-                        <Image source={diyaImage} style={styles.diyaImg} resizeMode="cover" />
+                        <Image
+                          source={diyaImage}
+                          style={styles.diyaImg}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                        />
                       </View>
                     </View>
                     <View style={styles.spotlightMetaCol}>
@@ -777,7 +1026,7 @@ function LibraryPage() {
 
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: H_PADDING, gap: 16 }}>
                   {recentBooks.map((book, index) => {
-                    const timeAgo = Math.max(0, Math.round((Date.now() - book.lastOpenedTime) / 60000));
+                    const timeAgo = Math.max(0, Math.round((renderTimestamp - book.lastOpenedTime) / 60000));
                     const timeString =
                       timeAgo < 1
                         ? (isHindi ? 'अभी' : 'Just now')
@@ -795,7 +1044,12 @@ function LibraryPage() {
                         onPress={() => router.push(targetRoute as any)}
                         activeOpacity={0.9}
                       >
-                        <Image source={BOOK_COVERS[book.id] || BOOK_COVERS.upanishads} style={styles.gitaProgressImg} resizeMode="cover" />
+                        <Image
+                          source={BOOK_COVERS[book.id] || BOOK_COVERS.upanishads}
+                          style={styles.gitaProgressImg}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                        />
                         <View style={styles.gitaProgressContent}>
                           <Text style={styles.gitaProgressTitle} numberOfLines={1}>
                             {isHindi ? (bookMeta?.titleHi || book.id) : (bookMeta?.title || book.id)}
@@ -805,18 +1059,18 @@ function LibraryPage() {
                           </Text>
 
                           <View style={styles.gitaProgressBarContainer}>
-                            <View style={[styles.gitaProgressBarFill, { width: `${Math.max(book.progressPercent, 5)}%` }]} />
+                            <View style={[styles.gitaProgressBarFill, { width: `${Math.min(100, Math.max(book.progressPercent, 5))}%` }]} />
                           </View>
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                             <Text style={styles.gitaProgressText}>
                               {isHindi
-                                ? `${Math.round(book.progressPercent)}% स्वाध्याय पूर्ण`
-                                : `${Math.round(book.progressPercent)}% Studied`}
+                                ? `${Math.min(100, Math.max(0, Math.round(book.progressPercent)))}% स्वाध्याय पूर्ण`
+                                : `${Math.min(100, Math.max(0, Math.round(book.progressPercent)))}% Studied`}
                             </Text>
                             <Text style={[styles.gitaProgressText, { opacity: 0.6 }]}>{timeString}</Text>
                           </View>
                         </View>
-                        <FlowingForwardArrows />
+                        <FlowingForwardArrows waveProgress={waveProgress} />
                       </TouchableOpacity>
                     );
                   })}
@@ -863,7 +1117,12 @@ function LibraryPage() {
                   )}
                 </View>
               ) : (
-                <Animated.ScrollView
+                <Animated.FlatList
+                  ref={shelfListRef}
+                  data={books}
+                  keyExtractor={(item) => item.id}
+                  renderItem={renderShelfItem}
+                  getItemLayout={getShelfItemLayout}
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.booksRow}
@@ -871,23 +1130,76 @@ function LibraryPage() {
                   decelerationRate="fast"
                   onScroll={scrollHandler}
                   scrollEventThrottle={16}
-                >
-                  {books.map((book, index) => (
-                    <ParallaxBookCard
-                      key={book.id}
-                      book={book}
-                      index={index}
-                      scrollX={scrollX}
-                      progressPercent={progressByBookId[book.id] || 0}
-                      isSaved={saved.has(book.id)}
-                      isHindi={isHindi}
-                      onPress={() => router.push(book.route as any)}
-                      onToggleSave={() => toggleSaveBook(book.id)}
-                    />
-                  ))}
-                </Animated.ScrollView>
+                  initialNumToRender={3}
+                  maxToRenderPerBatch={3}
+                  windowSize={3}
+                  removeClippedSubviews={Platform.OS === 'android'}
+                />
               )}
             </View>
+
+            {/* ── Upcoming Books ── */}
+            {upcomingBooks.length > 0 && (
+              <View style={[styles.sectionWrapper, { marginBottom: 12 }]}>
+                <View style={styles.sectionHead}>
+                  <View style={styles.headLeft}>
+                    <View style={styles.accentBar} />
+                    <Text style={styles.sectionTitle}>
+                      {isHindi ? 'आगामी ग्रंथ' : 'Upcoming'}
+                    </Text>
+                  </View>
+                  <View style={styles.upcomingCountPill}>
+                    <Text style={styles.upcomingCountText}>
+                      {isHindi ? 'शीघ्र उपलब्ध' : 'Coming Soon'}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.upcomingRow}
+                >
+                  {upcomingBooks.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={styles.upcomingCard}
+                      onPress={() => handleUpcomingBookPress(item)}
+                      activeOpacity={0.88}
+                    >
+                      <View style={styles.upcomingCoverBox}>
+                        <Image
+                          source={item.cover}
+                          style={styles.coverImg}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={120}
+                        />
+                        <LinearGradient
+                          colors={['rgba(18, 10, 4, 0.15)', 'rgba(18, 10, 4, 0.62)']}
+                          style={StyleSheet.absoluteFill}
+                          pointerEvents="none"
+                        />
+                        <View style={styles.upcomingBadge}>
+                          <Ionicons name="time-outline" size={10} color="#FFE4B5" style={{ marginRight: 4 }} />
+                          <Text style={styles.upcomingBadgeText}>
+                            {isHindi ? 'आगामी' : 'UPCOMING'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.upcomingMeta}>
+                        <Text style={styles.upcomingBookName} numberOfLines={1}>
+                          {isHindi ? item.titleHi : item.title}
+                        </Text>
+                        <Text style={styles.upcomingBookSub} numberOfLines={1}>
+                          {item.subtitle}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
           </ScrollView>
         </LinearGradient>
       </SafeAreaView>
@@ -903,9 +1215,8 @@ const styles = StyleSheet.create({
   },
   mandalaBackdrop: {
     position: 'absolute',
-    top: -54,
-    right: -54,
-    opacity: 0.75,
+    top: -28,
+    right: -44,
   },
 
   /* Header */
@@ -937,13 +1248,9 @@ const styles = StyleSheet.create({
     opacity: 0.85,
     letterSpacing: 0.3,
   },
-  headerActionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.32)',
-    justifyContent: 'center',
-    alignItems: 'center',
+  headerSpacer: {
+    width: 40,
+    height: 40,
   },
 
   /* Search */
@@ -1436,6 +1743,80 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '700',
+  },
+
+  /* Upcoming Books */
+  upcomingCountPill: {
+    backgroundColor: 'rgba(255, 107, 0, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 0, 0.22)',
+  },
+  upcomingCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#A04100',
+  },
+  upcomingRow: {
+    paddingHorizontal: H_PADDING,
+    gap: 14,
+    paddingBottom: 6,
+  },
+  upcomingCard: {
+    width: 146,
+  },
+  upcomingCoverBox: {
+    width: '100%',
+    height: 214,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#2A1810',
+    shadowColor: '#4A2410',
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
+  },
+  upcomingBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(26, 14, 7, 0.82)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 214, 165, 0.4)',
+  },
+  upcomingBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#FFE4B5',
+    letterSpacing: 0.5,
+  },
+  upcomingMeta: {
+    paddingHorizontal: 2,
+    paddingTop: 9,
+    alignItems: 'center',
+  },
+  upcomingBookName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: DARK,
+    fontFamily: FONTS.medium,
+    textAlign: 'center',
+    marginBottom: 2,
+  },
+  upcomingBookSub: {
+    fontSize: 10,
+    color: BROWN,
+    fontFamily: FONTS.medium,
+    textAlign: 'center',
+    letterSpacing: 0.2,
   },
 });
 

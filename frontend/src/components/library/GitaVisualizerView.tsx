@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -16,8 +16,6 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useGitaPlayerStore, GitaReciteMode } from '../../store/gitaPlayerStore';
-import { SafeVideoView, useSafeVideoPlayer, isPlayerValid } from '../SafeVideoView';
-import { GITA_COSMIC_MEDIA } from '../../constants/gitaCosmicMedia';
 import { CosmicAnimatedBackground } from './CosmicAnimatedBackground';
 
 interface GitaVisualizerViewProps {
@@ -54,31 +52,8 @@ export const GitaVisualizerView: React.FC<GitaVisualizerViewProps> = ({
   const activeType = useGitaPlayerStore((state) => state.activeType);
   const storySceneTitle = useGitaPlayerStore((state) => state.storySceneTitle);
 
-  // Background Video State & Player
+  // Background Scene Toggle (CosmicAnimatedBackground)
   const [isVideoEnabled, setIsVideoEnabled] = useState<boolean>(true);
-
-  const videoPlayer = useSafeVideoPlayer(GITA_COSMIC_MEDIA.videoLocal, (player) => {
-    player.loop = true;
-    player.muted = true;
-    try {
-      player.audioMixingMode = 'mixWithOthers';
-    } catch (_e) {}
-    try {
-      player.play();
-    } catch (_e) {}
-  });
-
-  // Sync video playback with video enabled toggle
-  useEffect(() => {
-    if (!isPlayerValid(videoPlayer)) return;
-    try {
-      if (isVideoEnabled) {
-        videoPlayer.play();
-      } else {
-        videoPlayer.pause();
-      }
-    } catch (_e) {}
-  }, [isVideoEnabled, videoPlayer]);
 
   // Smooth cross-fade and scale transition when spoken text changes
   const textFade = useSharedValue(1);

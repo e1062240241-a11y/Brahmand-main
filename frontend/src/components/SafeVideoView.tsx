@@ -71,8 +71,16 @@ export const useSafeVideoPlayer = (
   const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seekTimeRef = useRef(0);
   const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background');
+  const isMountedRef = useRef(true);
   const sourceKey = typeof source === 'string' ? source : JSON.stringify(source);
   const prevSourceKeyRef = useRef(sourceKey);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -163,7 +171,9 @@ export const useSafeVideoPlayer = (
           }
         } catch (_e) {}
         playerRef.current = null;
-        setPlayer(null);
+        if (isMountedRef.current) {
+          setPlayer(null);
+        }
         safeReleasePlayer(newPlayer, DEFERRED_RELEASE_MS);
       }
     };

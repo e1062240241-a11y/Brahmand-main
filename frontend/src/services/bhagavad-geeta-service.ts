@@ -1,7 +1,14 @@
 import { getBhagavadGitaChapter } from '../../src/services/api';
 import { LIBRARY_CDN_BASE, fetchCdnJson } from './library-cdn';
 import { loadCachedBookContent, removeCachedBookContent } from './book-cache';
-import gitaData from '../../assets/data/gita_data.json';
+
+let cachedGitaData: Record<string, any> | null = null;
+function getGitaData(): Record<string, any> {
+  if (!cachedGitaData) {
+    cachedGitaData = require('../../assets/data/gita_data.json');
+  }
+  return cachedGitaData!;
+}
 
 const BOOK_NAME = 'bhagavad-gita';
 const TOTAL_CHAPTERS = 18;
@@ -145,7 +152,7 @@ const normalizeVerse = (verse: any): any => {
 const chapterCacheKey = (num: number) => `${BOOK_NAME}:chapter:${num}`;
 
 const getLocalGitaChapter = (num: number) => {
-  const chapter = (gitaData as Record<string, any>)?.[String(num)];
+  const chapter = getGitaData()?.[String(num)];
   const verses = Array.isArray(chapter?.verses) ? chapter.verses : [];
   if (!verses.length) return null;
   return {
@@ -211,29 +218,37 @@ export const getPreferredTranslation = (translations: Record<string, string>) =>
   return '';
 };
 
-const LOCAL_STORY_CHAPTERS: Record<number, any> = {
-  1: require('../../assets/data/gita_stories/chapter_1.json'),
-  2: require('../../assets/data/gita_stories/chapter_2.json'),
-  3: require('../../assets/data/gita_stories/chapter_3.json'),
-  4: require('../../assets/data/gita_stories/chapter_4.json'),
-  5: require('../../assets/data/gita_stories/chapter_5.json'),
-  6: require('../../assets/data/gita_stories/chapter_6.json'),
-  7: require('../../assets/data/gita_stories/chapter_7.json'),
-  8: require('../../assets/data/gita_stories/chapter_8.json'),
-  9: require('../../assets/data/gita_stories/chapter_9.json'),
-  10: require('../../assets/data/gita_stories/chapter_10.json'),
-  11: require('../../assets/data/gita_stories/chapter_11.json'),
-  12: require('../../assets/data/gita_stories/chapter_12.json'),
-  13: require('../../assets/data/gita_stories/chapter_13.json'),
-  14: require('../../assets/data/gita_stories/chapter_14.json'),
-  15: require('../../assets/data/gita_stories/chapter_15.json'),
-  16: require('../../assets/data/gita_stories/chapter_16.json'),
-  17: require('../../assets/data/gita_stories/chapter_17.json'),
-  18: require('../../assets/data/gita_stories/chapter_18.json'),
-};
+const storyChapterCache = new Map<number, any>();
 
-export const getLocalBhagavadGitaStoryChapter = (chapterNumber: number): any | null =>
-  LOCAL_STORY_CHAPTERS[chapterNumber] || null;
+export const getLocalBhagavadGitaStoryChapter = (chapterNumber: number): any | null => {
+  const cached = storyChapterCache.get(chapterNumber);
+  if (cached) return cached;
+
+  let data: any = null;
+  switch (chapterNumber) {
+    case 1: data = require('../../assets/data/gita_stories/chapter_1.json'); break;
+    case 2: data = require('../../assets/data/gita_stories/chapter_2.json'); break;
+    case 3: data = require('../../assets/data/gita_stories/chapter_3.json'); break;
+    case 4: data = require('../../assets/data/gita_stories/chapter_4.json'); break;
+    case 5: data = require('../../assets/data/gita_stories/chapter_5.json'); break;
+    case 6: data = require('../../assets/data/gita_stories/chapter_6.json'); break;
+    case 7: data = require('../../assets/data/gita_stories/chapter_7.json'); break;
+    case 8: data = require('../../assets/data/gita_stories/chapter_8.json'); break;
+    case 9: data = require('../../assets/data/gita_stories/chapter_9.json'); break;
+    case 10: data = require('../../assets/data/gita_stories/chapter_10.json'); break;
+    case 11: data = require('../../assets/data/gita_stories/chapter_11.json'); break;
+    case 12: data = require('../../assets/data/gita_stories/chapter_12.json'); break;
+    case 13: data = require('../../assets/data/gita_stories/chapter_13.json'); break;
+    case 14: data = require('../../assets/data/gita_stories/chapter_14.json'); break;
+    case 15: data = require('../../assets/data/gita_stories/chapter_15.json'); break;
+    case 16: data = require('../../assets/data/gita_stories/chapter_16.json'); break;
+    case 17: data = require('../../assets/data/gita_stories/chapter_17.json'); break;
+    case 18: data = require('../../assets/data/gita_stories/chapter_18.json'); break;
+    default: return null;
+  }
+  if (data) storyChapterCache.set(chapterNumber, data);
+  return data;
+};
 
 export const loadBhagavadGitaStoryChapter = async (
   chapterNumber: number
@@ -250,6 +265,6 @@ export const loadBhagavadGitaStoryChapter = async (
     // Graceful fallback to bundled JSON
   }
 
-  return LOCAL_STORY_CHAPTERS[chapterNumber] || null;
+  return getLocalBhagavadGitaStoryChapter(chapterNumber);
 };
 

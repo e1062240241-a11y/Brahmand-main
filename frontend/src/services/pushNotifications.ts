@@ -423,98 +423,141 @@ function buildThoughtNotificationContent(
   return { title, body };
 }
 
+const DAILY_SCRIPTURE_STATE_KEY = 'DAILY_SCRIPTURE_NOTIF_STATE_v1';
+let dailyScriptureInFlight: Promise<{ morningNotifId: string | null; nightNotifId: string | null }> | null = null;
+let lastDailyScriptureKey: string | null = null;
+
 /**
  * ✅ Schedules the next 7 days of Morning (8 AM) & Evening (8 PM) Thought of the Day
  * notifications with unique curated thoughts and deduplicated identifiers.
+ * Skips redundant cancel+reschedule cycles if already scheduled today for the same language.
  */
 export async function scheduleDailyScriptureNotifications(
-  preferredLang?: 'hi' | 'en'
+  preferredLang?: 'hi' | 'en',
+  force: boolean = false
 ): Promise<{ morningNotifId: string | null; nightNotifId: string | null }> {
   if (Platform.OS === 'web') return { morningNotifId: null, nightNotifId: null };
-  const Notifications = await getNotificationsModule();
-  if (!Notifications) return { morningNotifId: null, nightNotifId: null };
 
   const storedLang = await AsyncStorage.getItem('app_language').catch(() => null);
   const activeLang = preferredLang || useLanguageStore.getState().language || (storedLang === 'hi' ? 'hi' : 'en');
-  const isHindi = activeLang === 'hi';
-
-  const channelId = 'default_v4';
-  const soundFile = __DEV__ ? true : (Platform.OS === 'ios' ? 'bell_ios.caf' : 'bell');
-
-  // Cancel legacy daily identifiers and previously scheduled thought slots before rescheduling
-  try {
-    await Notifications.cancelScheduledNotificationAsync('daily_scripture_morning');
-    await Notifications.cancelScheduledNotificationAsync('daily_scripture_evening');
-    const pending = await Notifications.getAllScheduledNotificationsAsync?.();
-    if (Array.isArray(pending)) {
-      await Promise.all(
-        pending
-          .filter((item: any) => typeof item?.identifier === 'string' && item.identifier.startsWith('daily_thought_'))
-          .map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => {}))
-      );
-    }
-  } catch (_) {}
-
-  let morningNotifId: string | null = null;
-  let nightNotifId: string | null = null;
   const now = new Date();
-  const DAYS_AHEAD = 7;
+  const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}:${activeLang}`;
 
-  const slots: Array<{ timeOfDay: 'morning' | 'evening'; hour: number; thoughtOffset: number }> = [
-    { timeOfDay: 'morning', hour: 8, thoughtOffset: 0 },
-    { timeOfDay: 'evening', hour: 20, thoughtOffset: 1 },
-  ];
-
-  for (let dayOffset = 0; dayOffset < DAYS_AHEAD; dayOffset++) {
-    for (const slot of slots) {
-      const triggerDate = new Date(now);
-      triggerDate.setDate(now.getDate() + dayOffset);
-      triggerDate.setHours(slot.hour, 0, 0, 0);
-
-      // Skip slots that have already passed today
-      if (triggerDate.getTime() <= now.getTime() + 30_000) {
-        continue;
-      }
-
-      const thought = getThoughtOfTheDay(slot.thoughtOffset, triggerDate);
-      const { title, body } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi);
-      const identifier = `daily_thought_${dayOffset}_${slot.timeOfDay}`;
-
-      try {
-        const scheduledId = await Notifications.scheduleNotificationAsync({
-          identifier,
-          content: {
-            title,
-            body,
-            data: {
-              type: 'thought_of_the_day',
-              timeOfDay: slot.timeOfDay,
-              route: thought.route || '/library',
-              bookTitle: isHindi ? thought.bookTitleHi : thought.bookTitleEn,
-            },
-            sound: soundFile,
-          },
-          trigger: {
-            type: 'date',
-            date: triggerDate,
-            channelId,
-          } as any,
-        });
-
-        if (slot.timeOfDay === 'morning' && !morningNotifId) {
-          morningNotifId = scheduledId;
-        }
-        if (slot.timeOfDay === 'evening' && !nightNotifId) {
-          nightNotifId = scheduledId;
-        }
-      } catch (e) {
-        console.warn(`[Push] Failed to schedule ${identifier}:`, e);
-      }
+  if (!force) {
+    if (lastDailyScriptureKey === todayKey) {
+      return { morningNotifId: null, nightNotifId: null };
     }
+    try {
+      const persisted = await AsyncStorage.getItem(DAILY_SCRIPTURE_STATE_KEY);
+      if (persisted === todayKey) {
+        lastDailyScriptureKey = todayKey;
+        return { morningNotifId: null, nightNotifId: null };
+      }
+    } catch (_) {}
   }
 
-  console.log(`[Push] Scheduled Thought of the Day notifications (morning: ${morningNotifId}, evening: ${nightNotifId})`);
-  return { morningNotifId, nightNotifId };
+  if (dailyScriptureInFlight) {
+    return dailyScriptureInFlight;
+  }
+
+  dailyScriptureInFlight = (async () => {
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return { morningNotifId: null, nightNotifId: null };
+
+    const isHindi = activeLang === 'hi';
+    const channelId = 'default_v4';
+    const soundFile = __DEV__ ? true : (Platform.OS === 'ios' ? 'bell_ios.caf' : 'bell');
+
+    // Cancel legacy daily identifiers and previously scheduled thought slots before rescheduling
+    try {
+      await Promise.all([
+        Notifications.cancelScheduledNotificationAsync('daily_scripture_morning').catch(() => {}),
+        Notifications.cancelScheduledNotificationAsync('daily_scripture_evening').catch(() => {}),
+      ]);
+      const pending = await Notifications.getAllScheduledNotificationsAsync?.();
+      if (Array.isArray(pending)) {
+        await Promise.all(
+          pending
+            .filter((item: any) => typeof item?.identifier === 'string' && item.identifier.startsWith('daily_thought_'))
+            .map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => {}))
+        );
+      }
+    } catch (_) {}
+
+    const DAYS_AHEAD = 7;
+    const slots: Array<{ timeOfDay: 'morning' | 'evening'; hour: number; thoughtOffset: number }> = [
+      { timeOfDay: 'morning', hour: 8, thoughtOffset: 0 },
+      { timeOfDay: 'evening', hour: 20, thoughtOffset: 1 },
+    ];
+
+    const tasks: Array<{
+      timeOfDay: 'morning' | 'evening';
+      promise: Promise<string | null>;
+    }> = [];
+
+    for (let dayOffset = 0; dayOffset < DAYS_AHEAD; dayOffset++) {
+      for (const slot of slots) {
+        const triggerDate = new Date(now);
+        triggerDate.setDate(now.getDate() + dayOffset);
+        triggerDate.setHours(slot.hour, 0, 0, 0);
+
+        // Skip slots that have already passed today
+        if (triggerDate.getTime() <= now.getTime() + 30_000) {
+          continue;
+        }
+
+        const thought = getThoughtOfTheDay(slot.thoughtOffset, triggerDate);
+        const { title, body } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi);
+        const identifier = `daily_thought_${dayOffset}_${slot.timeOfDay}`;
+
+        tasks.push({
+          timeOfDay: slot.timeOfDay,
+          promise: Notifications.scheduleNotificationAsync({
+            identifier,
+            content: {
+              title,
+              body,
+              data: {
+                type: 'thought_of_the_day',
+                timeOfDay: slot.timeOfDay,
+                route: thought.route || '/library',
+                bookTitle: isHindi ? thought.bookTitleHi : thought.bookTitleEn,
+              },
+              sound: soundFile,
+            },
+            trigger: {
+              type: 'date',
+              date: triggerDate,
+              channelId,
+            } as any,
+          }).catch((e: any) => {
+            console.warn(`[Push] Failed to schedule ${identifier}:`, e);
+            return null;
+          }),
+        });
+      }
+    }
+
+    const results = await Promise.all(tasks.map((t) => t.promise));
+    let morningNotifId: string | null = null;
+    let nightNotifId: string | null = null;
+    tasks.forEach((t, idx) => {
+      const id = results[idx];
+      if (!id) return;
+      if (t.timeOfDay === 'morning' && !morningNotifId) morningNotifId = id;
+      if (t.timeOfDay === 'evening' && !nightNotifId) nightNotifId = id;
+    });
+
+    lastDailyScriptureKey = todayKey;
+    AsyncStorage.setItem(DAILY_SCRIPTURE_STATE_KEY, todayKey).catch(() => {});
+    return { morningNotifId, nightNotifId };
+  })();
+
+  try {
+    return await dailyScriptureInFlight;
+  } finally {
+    dailyScriptureInFlight = null;
+  }
 }
 
 /**

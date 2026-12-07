@@ -13,8 +13,7 @@ import Animated, {
   withSequence,
   withTiming,
   withDelay,
-  FadeInDown,
-  FadeOutDown,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,6 +30,7 @@ const MiniEqualizerBar: React.FC<{ index: number; isPlaying: boolean }> = ({ ind
 
   useEffect(() => {
     if (!isPlaying) {
+      cancelAnimation(barHeight);
       barHeight.value = withTiming(4, { duration: 250 });
       return;
     }
@@ -51,6 +51,9 @@ const MiniEqualizerBar: React.FC<{ index: number; isPlaying: boolean }> = ({ ind
         true
       )
     );
+    return () => {
+      cancelAnimation(barHeight);
+    };
   }, [isPlaying, index, barHeight]);
 
   const barStyle = useAnimatedStyle(() => ({
@@ -120,8 +123,12 @@ export const GlobalGitaFloatingPlayer: React.FC = () => {
         true
       );
     } else {
+      cancelAnimation(pulseScale);
       pulseScale.value = withTiming(1, { duration: 300 });
     }
+    return () => {
+      cancelAnimation(pulseScale);
+    };
   }, [isPlaying, pulseScale]);
 
   const glowStyle = useAnimatedStyle(() => ({
@@ -144,8 +151,6 @@ export const GlobalGitaFloatingPlayer: React.FC = () => {
 
   return (
     <Animated.View
-      entering={FadeInDown.duration(300).springify()}
-      exiting={FadeOutDown.duration(200)}
       style={[
         styles.floatingContainer,
         {

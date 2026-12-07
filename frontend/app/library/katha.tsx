@@ -221,6 +221,7 @@ export default function KathaPage() {
   const [isLandscape, setIsLandscape] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+  const currentTimeRef = useRef(0);
   const [duration, setDuration] = useState(0);
   const [seekBarWidth, setSeekBarWidth] = useState(1);
   const hideControlsTimer = useRef<any>(null);
@@ -362,6 +363,7 @@ export default function KathaPage() {
       try {
         if (isPlayerValid(player)) {
           if (typeof player.currentTime === 'number') {
+            currentTimeRef.current = player.currentTime;
             setCurrentTime(player.currentTime);
           }
           if (typeof player.duration === 'number' && player.duration > 0) {
@@ -398,10 +400,11 @@ export default function KathaPage() {
     };
 
     if (!isFocused) {
+      setIsLandscape(false);
       if (!isListenMode) {
         const ep = userSelectedEpisode || activeEpisode;
         if (isPlaying && ep) {
-          playStoreEpisode(ep, true, currentTime);
+          playStoreEpisode(ep, true, currentTimeRef.current);
         }
         handlePause();
       }
@@ -418,7 +421,7 @@ export default function KathaPage() {
     return () => {
       subscription.remove();
     };
-  }, [isFocused, isListenMode, player, isPlaying, userSelectedEpisode, activeEpisode, currentTime, playStoreEpisode]);
+  }, [isFocused, isListenMode, player, isPlaying, userSelectedEpisode, activeEpisode, playStoreEpisode]);
 
   const resetControlsTimer = useCallback(() => {
     setShowControls(true);

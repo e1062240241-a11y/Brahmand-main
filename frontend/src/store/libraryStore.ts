@@ -169,7 +169,7 @@ export const useLibraryStore = create<LibraryState>()(
           };
         });
 
-        if (progress.progressPercent >= 0.95) {
+        if (progress.progressPercent >= 95) {
           try {
             const { usePassportStore } = require('./passportStore');
             usePassportStore.getState().completeBook(progress.chapterName || progress.id, 1, new Date().toISOString().slice(0, 10));

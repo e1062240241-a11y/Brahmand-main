@@ -1773,6 +1773,17 @@ export const translateUpanishadsBatch = (
     { timeout: 45000 },
   );
 
+export const translateClassicBookBatch = (
+  bookId: string,
+  chapterNumber: number,
+  items: { index: number; text?: string }[],
+) =>
+  api.post(
+    `/library/books/${bookId}/translations`,
+    { chapter: chapterNumber, items },
+    { timeout: 60000 },
+  );
+
 // Community APIs
 export const getCommunities = () => api.get("/communities");
 

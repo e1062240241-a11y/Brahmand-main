@@ -14,7 +14,8 @@ import Reanimated, {
   withRepeat,
   withTiming,
   withSequence,
-  withDelay,
+  cancelAnimation,
+  SharedValue,
   Easing,
 } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -26,41 +27,34 @@ const shamikPathakCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/shamik
 
 const BAR_COUNT = 24;
 
-const VisualizerBarItem: React.FC<{ index: number; isPlaying: boolean }> = React.memo(({ index, isPlaying }) => {
-  const barHeight = useSharedValue(12);
+const VisualizerBarItem = React.memo(function VisualizerBarItem({
+  index,
+  isPlaying,
+  waveClock,
+}: {
+  index: number;
+  isPlaying: boolean;
+  waveClock: SharedValue<number>;
+}) {
+  const mid = BAR_COUNT / 2;
+  const dist = Math.abs(index - mid);
+  const restingHeight = Math.max(8, 22 - dist * 1.2);
+  const factor = Math.sin((index / BAR_COUNT) * Math.PI);
+  const minHeight = 8 + factor * 6;
+  const maxHeight = 28 + ((index * 7) % 25) * (0.6 + factor * 0.4);
+  const freq = 1 + (index % 3);
+  const phase = (index * 0.17) % 1;
 
-  useEffect(() => {
-    const mid = BAR_COUNT / 2;
-    const dist = Math.abs(index - mid);
-    const restingHeight = Math.max(8, 22 - dist * 1.2);
-
+  const barAnimatedStyle = useAnimatedStyle(() => {
+    'worklet';
     if (!isPlaying) {
-      barHeight.value = withTiming(restingHeight, { duration: 350 });
-      return;
+      return { height: restingHeight };
     }
-
-    const factor = Math.sin((index / BAR_COUNT) * Math.PI);
-    const minHeight = 8 + factor * 6;
-    const maxHeight = 28 + ((index * 7) % 25) * (0.6 + factor * 0.4);
-    const durationMs = 180 + ((index * 37) % 150);
-    const delayMs = (index * 25) % 120;
-
-    barHeight.value = withDelay(
-      delayMs,
-      withRepeat(
-        withSequence(
-          withTiming(maxHeight, { duration: durationMs, easing: Easing.inOut(Easing.quad) }),
-          withTiming(minHeight, { duration: durationMs, easing: Easing.inOut(Easing.quad) })
-        ),
-        -1,
-        true
-      )
-    );
-  }, [isPlaying, index, barHeight]);
-
-  const barAnimatedStyle = useAnimatedStyle(() => ({
-    height: barHeight.value,
-  }));
+    const wave = 0.5 + 0.5 * Math.sin((waveClock.value * freq + phase) * Math.PI * 2);
+    return {
+      height: minHeight + (maxHeight - minHeight) * wave,
+    };
+  });
 
   return (
     <Reanimated.View
@@ -118,11 +112,31 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
       -1,
       false
     );
+    return () => {
+      cancelAnimation(rotateAnim);
+    };
   }, [rotateAnim]);
 
   const mandalaStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotateAnim.value}deg` }],
   }));
+
+  // Single shared wave clock drives all 24 equalizer bars
+  const waveClock = useSharedValue(0);
+  useEffect(() => {
+    if (isPlaying) {
+      waveClock.value = withRepeat(
+        withTiming(1, { duration: 900, easing: Easing.linear }),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(waveClock);
+    }
+    return () => {
+      cancelAnimation(waveClock);
+    };
+  }, [isPlaying, waveClock]);
 
   // Breathing aura animation (Diya flame pulsation) on UI thread
   const auraPulse = useSharedValue(1);
@@ -137,8 +151,12 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
         true
       );
     } else {
+      cancelAnimation(auraPulse);
       auraPulse.value = withTiming(1, { duration: 400 });
     }
+    return () => {
+      cancelAnimation(auraPulse);
+    };
   }, [isPlaying, auraPulse]);
 
   const auraStyle = useAnimatedStyle(() => ({
@@ -240,7 +258,7 @@ export const KathaVisualizerView: React.FC<KathaVisualizerViewProps> = ({
         {/* Dynamic Equalizer Waveform Soundwave Bars on UI thread */}
         <View style={styles.equalizerRow}>
           {Array.from({ length: BAR_COUNT }).map((_, idx) => (
-            <VisualizerBarItem key={idx} index={idx} isPlaying={isPlaying} />
+            <VisualizerBarItem key={idx} index={idx} isPlaying={isPlaying} waveClock={waveClock} />
           ))}
         </View>
       </View>

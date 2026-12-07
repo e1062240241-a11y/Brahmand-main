@@ -347,6 +347,7 @@ const buildTtsChunks = (
 class GitaSpeechService {
   private isCurrentlySpeaking: boolean = false;
   private currentStopCallback: (() => void) | null = null;
+  private activeCancelCallback: (() => void) | null = null;
   private currentAudioPlayer: any = null;
   private currentAudioSubscription: any = null;
   private currentWebAudio: any = null;
@@ -355,6 +356,29 @@ class GitaSpeechService {
   private latestSpeakRequestId: number = 0;
   private segmentTimer: any = null;
   private backendTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private usedNativeSpeech: boolean = false;
+  private audioModeReadyPromise: Promise<void> | null = null;
+
+  private ensureAudioModeConfigured(): Promise<void> {
+    if (Platform.OS === 'web' || !ExpoAudio || typeof ExpoAudio.setAudioModeAsync !== 'function') {
+      return Promise.resolve();
+    }
+    if (!this.audioModeReadyPromise) {
+      this.audioModeReadyPromise = Promise.race([
+        Promise.resolve(
+          ExpoAudio.setAudioModeAsync({
+            playsInSilentMode: true,
+            shouldPlayInBackground: false,
+            interruptionMode: 'mixWithOthers',
+          })
+        ).catch(() => {
+          this.audioModeReadyPromise = null;
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 350)),
+      ]).then(() => undefined);
+    }
+    return this.audioModeReadyPromise;
+  }
 
   private stopActiveAudioPlayers(): void {
     if (Platform.OS === 'web' && this.currentWebAudio) {
@@ -374,11 +398,15 @@ class GitaSpeechService {
     if (this.currentAudioPlayer) {
       const player = this.currentAudioPlayer;
       this.currentAudioPlayer = null;
+      try { player.volume = 0; } catch {}
       try { player.pause(); } catch {}
-      try {
-        if (typeof player.remove === 'function') player.remove();
-        else if (typeof player.release === 'function') player.release();
-      } catch {}
+      // Defer native player release off the UI cancel tick so AVPlayer/ExoPlayer never deadlock the main thread.
+      setTimeout(() => {
+        try {
+          if (typeof player.remove === 'function') player.remove();
+          else if (typeof player.release === 'function') player.release();
+        } catch {}
+      }, 250);
     }
   }
 
@@ -397,6 +425,7 @@ class GitaSpeechService {
     }
     this.isCancelled = true;
     this.speechSessionId++;
+    this.isCurrentlySpeaking = false;
     if (this.segmentTimer) {
       clearTimeout(this.segmentTimer);
       this.segmentTimer = null;
@@ -405,6 +434,16 @@ class GitaSpeechService {
       clearTimeout(this.backendTimeoutId);
       this.backendTimeoutId = null;
     }
+    if (this.activeCancelCallback) {
+      const cancelCb = this.activeCancelCallback;
+      this.activeCancelCallback = null;
+      try { cancelCb(); } catch {}
+    }
+    if (this.currentStopCallback) {
+      const cb = this.currentStopCallback;
+      this.currentStopCallback = null;
+      try { cb(); } catch {}
+    }
     try {
       this.stopActiveAudioPlayers();
       if (Platform.OS === 'web') {
@@ -412,20 +451,13 @@ class GitaSpeechService {
           window.speechSynthesis.cancel();
         }
       }
-      if (ExpoSpeech && typeof ExpoSpeech.stop === 'function') {
-        try {
-          await ExpoSpeech.stop();
-        } catch {}
+      if (this.usedNativeSpeech && ExpoSpeech && typeof ExpoSpeech.stop === 'function') {
+        this.usedNativeSpeech = false;
+        // Fire-and-forget so cancelling audio returns instantaneously without blocking JS/UI thread
+        Promise.resolve(ExpoSpeech.stop()).catch(() => {});
       }
     } catch (e) {
       console.warn('GitaSpeechService: error stopping speech', e);
-    } finally {
-      this.isCurrentlySpeaking = false;
-      if (this.currentStopCallback) {
-        const cb = this.currentStopCallback;
-        this.currentStopCallback = null;
-        cb();
-      }
     }
   }
 
@@ -486,12 +518,18 @@ class GitaSpeechService {
       const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
+        if (this.activeCancelCallback === onCancel) {
+          this.activeCancelCallback = null;
+        }
         clearStartupTimer();
         if (!ok) {
           this.stopActiveAudioPlayers();
         }
         resolve(ok);
       };
+
+      const onCancel = () => finish(false);
+      this.activeCancelCallback = onCancel;
 
       const resetStartupTimer = () => {
         clearStartupTimer();
@@ -571,15 +609,7 @@ class GitaSpeechService {
             return;
           }
 
-          if (typeof ExpoAudio.setAudioModeAsync === 'function') {
-            try {
-              await ExpoAudio.setAudioModeAsync({
-                playsInSilentMode: true,
-                shouldPlayInBackground: false,
-                interruptionMode: 'mixWithOthers',
-              });
-            } catch {}
-          }
+          await this.ensureAudioModeConfigured();
 
           if (this.isCancelled || sessionId !== this.speechSessionId) {
             finish(false);
@@ -606,7 +636,10 @@ class GitaSpeechService {
 
           const sub = player.addListener('playbackStatusUpdate', (status: any) => {
             if (settled || this.isCancelled || sessionId !== this.speechSessionId) {
-              this.stopActiveAudioPlayers();
+              // Tear down only once if still attached to this session's player
+              if (this.currentAudioPlayer === player) {
+                this.stopActiveAudioPlayers();
+              }
               finish(false);
               return;
             }
@@ -864,15 +897,27 @@ class GitaSpeechService {
     return new Promise((resolve) => {
       let index = 0;
       let anySucceeded = false;
+      let settled = false;
+
+      const finishOffline = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (this.activeCancelCallback === cancelOffline) {
+          this.activeCancelCallback = null;
+        }
+        resolve(ok);
+      };
+      const cancelOffline = () => finishOffline(false);
+      this.activeCancelCallback = cancelOffline;
 
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         const playNextWeb = () => {
-          if (this.isCancelled || sessionId !== this.speechSessionId) {
-            resolve(false);
+          if (settled || this.isCancelled || sessionId !== this.speechSessionId) {
+            finishOffline(false);
             return;
           }
           if (index >= segments.length) {
-            resolve(anySucceeded);
+            finishOffline(anySucceeded);
             return;
           }
 
@@ -893,7 +938,7 @@ class GitaSpeechService {
               this.segmentTimer = null;
             }
             if (this.isCancelled || sessionId !== this.speechSessionId) {
-              resolve(false);
+              finishOffline(false);
               return;
             }
             this.segmentTimer = setTimeout(playNextWeb, seg.pauseMs);
@@ -933,12 +978,12 @@ class GitaSpeechService {
         };
 
         const playNextNative = () => {
-          if (this.isCancelled || sessionId !== this.speechSessionId) {
-            resolve(false);
+          if (settled || this.isCancelled || sessionId !== this.speechSessionId) {
+            finishOffline(false);
             return;
           }
           if (index >= segments.length) {
-            resolve(anySucceeded);
+            finishOffline(anySucceeded);
             return;
           }
 
@@ -960,7 +1005,7 @@ class GitaSpeechService {
             }
             if (succeeded) anySucceeded = true;
             if (this.isCancelled || sessionId !== this.speechSessionId) {
-              resolve(false);
+              finishOffline(false);
               return;
             }
             this.segmentTimer = setTimeout(playNextNative, seg.pauseMs);
@@ -973,6 +1018,7 @@ class GitaSpeechService {
             const watchdogMs = Math.max(8000, seg.text.length * 140 + 4000);
             segWatchdog = setTimeout(() => advance(true), watchdogMs);
 
+            this.usedNativeSpeech = true;
             ExpoSpeech.speak(seg.text, {
               language: segLang,
               rate: Math.max(0.75, rate * 0.85),
@@ -986,7 +1032,7 @@ class GitaSpeechService {
               onStopped: () => {
                 if (segWatchdog) clearTimeout(segWatchdog);
                 if (sessionId !== this.speechSessionId || this.isCancelled) {
-                  resolve(false);
+                  finishOffline(false);
                 }
               },
               onError: () => advance(false),
@@ -1000,7 +1046,7 @@ class GitaSpeechService {
         return;
       }
 
-      resolve(false);
+      finishOffline(false);
     });
   }
 }

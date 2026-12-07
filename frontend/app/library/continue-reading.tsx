@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import {
-  View, Text, StyleSheet, Image, TouchableOpacity,
+  View, Text, StyleSheet, TouchableOpacity,
   ScrollView, Platform, Dimensions,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -43,14 +44,30 @@ export default function ContinueReadingPage() {
       'mahabharata': '/library/mahabharata',
       'yajurveda': '/library/yajurveda',
       'ramayan': '/library/ramayan',
+      'garuda-purana': '/library/book/garuda-purana',
+      'devi-bhagavatam': '/library/book/devi-bhagavatam',
+      'advaita-bodha-deepika': '/library/book/advaita-bodha-deepika',
+      'science-of-breath': '/library/book/science-of-breath',
     };
     const route = routeMap[bookId] || `/library/${bookId}`;
     router.push(route as any);
   };
 
   const getBookCover = (bookId: string) => {
-    // We can add actual cover images based on book ID later
-    return { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_6.webp' };
+    const coverMap: Record<string, any> = {
+      'garuda-purana': require('../../assets/images/library/garuda_puran.webp'),
+      'devi-bhagavatam': require('../../assets/images/library/devi_bhagavatam.webp'),
+      'advaita-bodha-deepika': require('../../assets/images/library/advaita_bodha_deepika.webp'),
+      'science-of-breath': require('../../assets/images/library/science_of_breath.webp'),
+      'ramcharitmanas': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_1.webp' },
+      'rigveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_2.webp' },
+      'yajurveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' },
+      'mahabharata': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_4.webp' },
+      'ramayan': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_5.webp' },
+      'upanishads': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_7.webp' },
+      'atharvaved': { uri: 'https://brahmandfeed23.b-cdn.net/assets/user_upload_0.webp' },
+    };
+    return coverMap[bookId] || { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_6.webp' };
   };
 
   // 🧡 Engagement: Localized scripture titles to native Devanagari Hindi copy when active language is Hindi
@@ -67,6 +84,10 @@ export default function ContinueReadingPage() {
       'mahabharata': 'महाभारत',
       'yajurveda': 'यजुर्वेद',
       'ramayan': 'वाल्मीकि रामायण',
+      'garuda-purana': 'गरुड़ पुराण',
+      'devi-bhagavatam': 'देवी भागवत महापुराण',
+      'advaita-bodha-deepika': 'अद्वैत बोध दीपिका',
+      'science-of-breath': 'प्राण और श्वास विज्ञान',
     };
     const titlesEn: Record<string, string> = {
       'bhagvad-geeta': 'Bhagavad Gita',
@@ -77,6 +98,10 @@ export default function ContinueReadingPage() {
       'mahabharata': 'Mahabharata',
       'yajurveda': 'Yajurveda',
       'ramayan': 'Ramayan',
+      'garuda-purana': 'Garuda Purana',
+      'devi-bhagavatam': 'Sri Devi Bhagavatam',
+      'advaita-bodha-deepika': 'Advaita Bodha Deepika',
+      'science-of-breath': 'Science of Breath',
     };
     return (isHindi ? titlesHi[bookId] : titlesEn[bookId]) || bookId;
   };
@@ -128,16 +153,21 @@ export default function ContinueReadingPage() {
             {activeBooks.map((book) => (
               <View key={book.id} style={s.card}>
                 <View style={s.cardTop}>
-                  <Image source={getBookCover(book.id)} style={s.coverImage} resizeMode="cover" />
+                  <Image
+                    source={getBookCover(book.id)}
+                    style={s.coverImage}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
                   <View style={s.bookInfo}>
                     <Text style={s.bookTitle}>{getBookTitle(book.id)}</Text>
                     <Text style={s.chapterTitle}>{book.chapterName || `Chapter ${book.chapterNum}`}</Text>
 
                     <View style={s.progressContainer}>
                       <View style={s.progressTrack}>
-                        <View style={[s.progressFill, { width: `${book.progressPercent}%` }]} />
+                        <View style={[s.progressFill, { width: `${Math.min(100, Math.max(0, book.progressPercent))}%` }]} />
                       </View>
-                      <Text style={s.progressText}>{Math.round(book.progressPercent)}%</Text>
+                      <Text style={s.progressText}>{Math.min(100, Math.max(0, Math.round(book.progressPercent)))}%</Text>
                     </View>
                   </View>
                 </View>

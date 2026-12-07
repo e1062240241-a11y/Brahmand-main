@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, Platform, StyleProp, ViewStyle, Text } from 'react-native';
+import { View, StyleSheet, Platform, StyleProp, ViewStyle, Text, AppState } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
+  SharedValue,
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
@@ -260,6 +261,20 @@ function buildCosmicAnimationHtml(options: {
       // ==========================================
       // 2. DIVINE GOLDEN STARDUST (Brahma-Kanas)
       // ==========================================
+      const spriteSize = 16;
+      const glowCanvas = document.createElement('canvas');
+      glowCanvas.width = spriteSize;
+      glowCanvas.height = spriteSize;
+      const gctx = glowCanvas.getContext('2d');
+      if (gctx) {
+        const g = gctx.createRadialGradient(spriteSize / 2, spriteSize / 2, 0, spriteSize / 2, spriteSize / 2, spriteSize / 2);
+        g.addColorStop(0, 'rgba(254, 240, 138, 1)');
+        g.addColorStop(0.5, 'rgba(245, 158, 11, 0.4)');
+        g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        gctx.fillStyle = g;
+        gctx.fillRect(0, 0, spriteSize, spriteSize);
+      }
+
       const particles = [];
       for (let i = 0; i < PARTICLE_COUNT; i++) {
         particles.push({
@@ -503,16 +518,10 @@ function buildCosmicAnimationHtml(options: {
             p.x = Math.random() * width;
           }
 
-          // Soft Glowing Particle Halo
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius * 2.2);
-          grad.addColorStop(0, 'hsla(' + p.hue + ', 95%, 72%, ' + p.alpha + ')');
-          grad.addColorStop(0.5, 'hsla(' + p.hue + ', 90%, 55%, ' + (p.alpha * 0.4) + ')');
-          grad.addColorStop(1, 'hsla(' + p.hue + ', 90%, 50%, 0)');
-
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.radius * 2.2, 0, Math.PI * 2);
-          ctx.fill();
+          // Soft Glowing Particle Halo (cached sprite)
+          const r = p.radius * 4.4;
+          ctx.globalAlpha = p.alpha;
+          ctx.drawImage(glowCanvas, p.x - r * 0.5, p.y - r * 0.5, r, r);
         }
 
         // D. Shooting Stars
@@ -569,10 +578,23 @@ function buildCosmicAnimationHtml(options: {
         }
 
         ctx.globalAlpha = 1.0;
-        requestAnimationFrame(render);
+        if (!document.hidden) {
+          rafId = requestAnimationFrame(render);
+        } else {
+          rafId = 0;
+        }
       }
 
-      requestAnimationFrame(render);
+      let rafId = 0;
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && !rafId) {
+          rafId = requestAnimationFrame(render);
+        }
+      });
+
+      if (!document.hidden) {
+        rafId = requestAnimationFrame(render);
+      }
     })();
   </script>
 </body>
@@ -603,31 +625,30 @@ interface StarSpec {
   x: number;
   y: number;
   size: number;
-  delay: number;
-  dur: number;
+  phase: number;
+  freq: number;
   warm: boolean;
 }
 
 interface ParticleSpec {
   x: number;
   size: number;
-  delay: number;
-  dur: number;
+  phase: number;
+  speedScale: number;
 }
 
-const TwinkleStar: React.FC<{ spec: StarSpec }> = ({ spec }) => {
-  const o = useSharedValue(0.35);
-  useEffect(() => {
-    o.value = withDelay(
-      spec.delay,
-      withRepeat(
-        withTiming(1, { duration: spec.dur, easing: Easing.inOut(Easing.quad) }),
-        -1,
-        true
-      )
-    );
-  }, [o, spec.delay, spec.dur]);
-  const animated = useAnimatedStyle(() => ({ opacity: o.value }));
+const TwinkleStar = React.memo(function TwinkleStar({
+  spec,
+  clock,
+}: {
+  spec: StarSpec;
+  clock: SharedValue<number>;
+}) {
+  const animated = useAnimatedStyle(() => {
+    'worklet';
+    const wave = Math.sin((clock.value * spec.freq + spec.phase) * Math.PI * 2);
+    return { opacity: 0.55 + wave * 0.4 };
+  });
   return (
     <Animated.View
       pointerEvents="none"
@@ -645,21 +666,20 @@ const TwinkleStar: React.FC<{ spec: StarSpec }> = ({ spec }) => {
       ]}
     />
   );
-};
+});
 
-const RisingParticle: React.FC<{ spec: ParticleSpec; height: number }> = ({
+const RisingParticle = React.memo(function RisingParticle({
   spec,
   height,
-}) => {
-  const p = useSharedValue(0);
-  useEffect(() => {
-    p.value = withDelay(
-      spec.delay,
-      withRepeat(withTiming(1, { duration: spec.dur, easing: Easing.linear }), -1, false)
-    );
-  }, [p, spec.delay, spec.dur]);
+  clock,
+}: {
+  spec: ParticleSpec;
+  height: number;
+  clock: SharedValue<number>;
+}) {
   const animated = useAnimatedStyle(() => {
-    const t = p.value;
+    'worklet';
+    const t = (clock.value * spec.speedScale + spec.phase) % 1;
     const opacity = t < 0.1 ? t / 0.1 : t > 0.8 ? (1 - t) / 0.2 : 1;
     return {
       opacity,
@@ -683,31 +703,29 @@ const RisingParticle: React.FC<{ spec: ParticleSpec; height: number }> = ({
       ]}
     />
   );
-};
+});
 
 /** Soft radial-ish glow faked with three nested translucent circles. */
-const NebulaBlob: React.FC<{
+const NebulaBlob = React.memo(function NebulaBlob({
+  rgb,
+  size,
+  cx,
+  cy,
+  phase,
+  pulse,
+}: {
   rgb: string;
   size: number;
   cx: number;
   cy: number;
-  dur: number;
-  delay: number;
-}> = ({ rgb, size, cx, cy, dur, delay }) => {
-  const pulse = useSharedValue(0);
-  useEffect(() => {
-    pulse.value = withDelay(
-      delay,
-      withRepeat(
-        withTiming(1, { duration: dur, easing: Easing.inOut(Easing.sin) }),
-        -1,
-        true
-      )
-    );
-  }, [pulse, delay, dur]);
-  const animated = useAnimatedStyle(() => ({
-    transform: [{ scale: 0.94 + pulse.value * 0.12 }],
-  }));
+  phase: number;
+  pulse: SharedValue<number>;
+}) {
+  const animated = useAnimatedStyle(() => {
+    'worklet';
+    const wave = 0.5 + 0.5 * Math.sin((pulse.value + phase) * Math.PI * 2);
+    return { transform: [{ scale: 0.94 + wave * 0.12 }] };
+  });
   const circle = (inset: number, alpha: number) => ({
     position: 'absolute' as const,
     left: inset,
@@ -738,19 +756,10 @@ const NebulaBlob: React.FC<{
       <View style={circle(size * 0.3, 0.06)} />
     </Animated.View>
   );
-};
+});
 
 /** Sacred Kaal Chakra: spinning rings + spokes with a static center glyph. */
-const KaalChakra: React.FC<{ speed: number }> = ({ speed }) => {
-  const rot = useSharedValue(0);
-  useEffect(() => {
-    const safeSpeed = speed > 0 ? speed : 1;
-    rot.value = withRepeat(
-      withTiming(1, { duration: 42000 / safeSpeed, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [rot, speed]);
+const KaalChakra = React.memo(function KaalChakra({ rot }: { rot: SharedValue<number> }) {
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${rot.value * 360}deg` }] }));
   return (
     <View style={styles.chakraPos} pointerEvents="none">
@@ -769,12 +778,12 @@ const KaalChakra: React.FC<{ speed: number }> = ({ speed }) => {
       </View>
     </View>
   );
-};
+});
 
 const NEBULAE = [
-  { rgb: '124, 58, 237', size: 340, cx: 18, cy: 22, dur: 9000, delay: 0 },
-  { rgb: '245, 158, 11', size: 300, cx: 82, cy: 64, dur: 11000, delay: 1500 },
-  { rgb: '34, 211, 238', size: 320, cx: 58, cy: 10, dur: 13000, delay: 800 },
+  { rgb: '124, 58, 237', size: 340, cx: 18, cy: 22, phase: 0 },
+  { rgb: '245, 158, 11', size: 300, cx: 82, cy: 64, phase: 0.33 },
+  { rgb: '34, 211, 238', size: 320, cx: 58, cy: 10, phase: 0.66 },
 ] as const;
 
 const NativeCosmicWallpaper: React.FC<{
@@ -784,18 +793,76 @@ const NativeCosmicWallpaper: React.FC<{
   particleCount: number;
 }> = ({ showKaalChakra, speed, starCount, particleCount }) => {
   const [height, setHeight] = useState(0);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
+  // Four shared clocks drive the entire cosmic scene (instead of 80+ separate animations)
+  const twinkleClock = useSharedValue(0);
+  const driftClock = useSharedValue(0);
+  const nebulaPulse = useSharedValue(0);
+  const chakraRot = useSharedValue(0);
+
+  const safeSpeed = speed > 0 ? speed : 1;
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!appActive) {
+      cancelAnimation(twinkleClock);
+      cancelAnimation(driftClock);
+      cancelAnimation(nebulaPulse);
+      cancelAnimation(chakraRot);
+      return;
+    }
+
+    twinkleClock.value = withRepeat(
+      withTiming(1, { duration: 4000 / safeSpeed, easing: Easing.linear }),
+      -1,
+      false
+    );
+    driftClock.value = withRepeat(
+      withTiming(1, { duration: 9000 / safeSpeed, easing: Easing.linear }),
+      -1,
+      false
+    );
+    nebulaPulse.value = withRepeat(
+      withTiming(1, { duration: 11000 / safeSpeed, easing: Easing.linear }),
+      -1,
+      false
+    );
+    if (showKaalChakra) {
+      chakraRot.value = withRepeat(
+        withTiming(1, { duration: 42000 / safeSpeed, easing: Easing.linear }),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(chakraRot);
+    }
+
+    return () => {
+      cancelAnimation(twinkleClock);
+      cancelAnimation(driftClock);
+      cancelAnimation(nebulaPulse);
+      cancelAnimation(chakraRot);
+    };
+  }, [appActive, safeSpeed, showKaalChakra, twinkleClock, driftClock, nebulaPulse, chakraRot]);
 
   const stars = useMemo(() => {
     const rng = makeRng(0xc0ffee);
-    const n = Math.max(0, Math.min(starCount, 70));
+    const n = Math.max(0, Math.min(starCount, 28));
     return Array.from({ length: n }, (): StarSpec => {
       const warm = rng() > 0.55;
       return {
         x: rng() * 100,
         y: rng() * 100,
         size: warm ? 2 + rng() * 1.6 : 1.5 + rng() * 1.4,
-        delay: Math.floor(rng() * 3000),
-        dur: 1300 + Math.floor(rng() * 1500),
+        phase: rng(),
+        freq: 1 + Math.floor(rng() * 2),
         warm,
       };
     });
@@ -803,16 +870,14 @@ const NativeCosmicWallpaper: React.FC<{
 
   const particles = useMemo(() => {
     const rng = makeRng(0xbada55);
-    const n = Math.max(0, Math.min(particleCount, 12));
+    const n = Math.max(0, Math.min(particleCount, 8));
     return Array.from({ length: n }, (): ParticleSpec => ({
       x: 5 + rng() * 90,
       size: 2 + rng() * 2,
-      delay: Math.floor(rng() * 6000),
-      dur: 6000 + Math.floor(rng() * 5000),
+      phase: rng(),
+      speedScale: 0.8 + rng() * 0.4,
     }));
   }, [particleCount]);
-
-  const safeSpeed = speed > 0 ? speed : 1;
 
   return (
     <View
@@ -828,16 +893,16 @@ const NativeCosmicWallpaper: React.FC<{
         style={StyleSheet.absoluteFillObject}
       />
       {NEBULAE.map((n, i) => (
-        <NebulaBlob key={`neb-${i}`} {...n} />
+        <NebulaBlob key={`neb-${i}`} {...n} pulse={nebulaPulse} />
       ))}
       {stars.map((spec, i) => (
-        <TwinkleStar key={`star-${i}`} spec={spec} />
+        <TwinkleStar key={`star-${i}`} spec={spec} clock={twinkleClock} />
       ))}
       {particles.map((spec, i) => (
-        <RisingParticle key={`p-${i}`} spec={spec} height={height} />
+        <RisingParticle key={`p-${i}`} spec={spec} height={height} clock={driftClock} />
       ))}
       {showKaalChakra && (
-        <KaalChakra speed={safeSpeed} />
+        <KaalChakra rot={chakraRot} />
       )}
     </View>
   );

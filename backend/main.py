@@ -104,6 +104,7 @@ from routes.ramayan_routes import router as ramayan_router
 from routes.yajurveda_routes import router as yajurveda_router
 from routes.jaap_routes import router as jaap_routes_router
 from routes.upanishads_routes import router as upanishads_router
+from routes.classic_books_routes import router as classic_books_router
 from routes.auth_routes import router as auth_router
 from routes.user_routes import router as user_router
 from routes.community_routes import router as community_router
@@ -1434,6 +1435,7 @@ api_router.include_router(ramayan_router)
 api_router.include_router(yajurveda_router)
 api_router.include_router(jaap_routes_router)
 api_router.include_router(upanishads_router)
+api_router.include_router(classic_books_router)
 api_router.include_router(auth_router)
 api_router.include_router(user_router)
 api_router.include_router(community_router)

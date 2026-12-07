@@ -15,7 +15,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter, useNavigation } from 'expo-router';
+import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -271,13 +271,13 @@ export default function BhagavadGita3DPage() {
     versesRef.current = verses;
   }, [verses]);
 
-  const stopRecitation = useCallback(async () => {
-    const stopSeq = ++reciteSessionRef.current;
+  const stopRecitation = useCallback(() => {
+    reciteSessionRef.current += 1;
+    isRecitingRef.current = false;
     setIsReciting(false);
     setActiveRecitingIndex(null);
-    await gitaSpeechService.stop();
-    if (reciteSessionRef.current !== stopSeq) return;
     useGitaPlayerStore.getState().stop();
+    gitaSpeechService.stop().catch(() => {});
   }, []);
 
   const startRecitingVerse = useCallback(async (
@@ -383,9 +383,10 @@ export default function BhagavadGita3DPage() {
   const togglePlayPauseAudio = useCallback(() => {
     if (isReciting) {
       reciteSessionRef.current += 1;
-      gitaSpeechService.stop();
+      isRecitingRef.current = false;
       setIsReciting(false);
       useGitaPlayerStore.getState().setPlaying(false);
+      gitaSpeechService.stop().catch(() => {});
     } else {
       const idx = activeRecitingIndex ?? 0;
       startRecitingVerse(idx);
@@ -451,6 +452,7 @@ export default function BhagavadGita3DPage() {
 
   // Holds the latest progress values to commit on scroll end or unmount
   const pendingProgressRef = useRef<any>(null);
+  const lastProgressUiRef = useRef<number>(-1);
 
   const handleScroll = (event: any) => {
     const scrollY = event.nativeEvent.contentOffset.y;
@@ -459,8 +461,16 @@ export default function BhagavadGita3DPage() {
     const scrollableHeight = contentH - layoutH;
     const progressVal = scrollableHeight > 0 ? (scrollY / scrollableHeight) * 100 : 0;
     const clampedProgress = Math.min(Math.max(progressVal, 0), 100);
-    
-    setScrollProgress(clampedProgress);
+    const rounded = Math.round(clampedProgress);
+
+    if (
+      rounded === 0 ||
+      rounded === 100 ||
+      Math.abs(rounded - lastProgressUiRef.current) >= 2
+    ) {
+      lastProgressUiRef.current = rounded;
+      setScrollProgress(clampedProgress);
+    }
 
     pendingProgressRef.current = {
       scrollY,
@@ -653,6 +663,22 @@ export default function BhagavadGita3DPage() {
       useStoryStore.getState().stopPlayback();
     };
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (openTimerRef.current) {
+          clearTimeout(openTimerRef.current);
+          openTimerRef.current = null;
+        }
+        setShowChapterIndex(false);
+        setShowBookmarksMenu(false);
+        if (typeof (navigation as any)?.setOptions === 'function') {
+          (navigation as any).setOptions({ gestureEnabled: true });
+        }
+      };
+    }, [navigation])
+  );
 
   // Prevent iOS edge swipe-back from popping the whole Gita screen while an overlay/modal is open
   useEffect(() => {
@@ -1141,7 +1167,7 @@ export default function BhagavadGita3DPage() {
             onScroll={handleScroll}
             onScrollEndDrag={commitProgress}
             onMomentumScrollEnd={commitProgress}
-            scrollEventThrottle={16}
+            scrollEventThrottle={100}
             onContentSizeChange={(_, h) => setContentHeight(h)}
             onLayout={(e) => setLayoutHeight(e.nativeEvent.layout.height)}
           >

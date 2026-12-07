@@ -31,7 +31,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import type { AudioPlayer, AudioStatus } from 'expo-audio';
 import {
   GitaStoryChapter,
   StoryScene,
@@ -127,6 +128,78 @@ function buildSegmentSpeechText(segment: KathaSegment): string {
   return parts.join('। ');
 }
 
+function useSafeKathaAudioPlayer(sourceUrl: string | null) {
+  const [player, setPlayer] = useState<AudioPlayer | null>(null);
+  const [status, setStatus] = useState<AudioStatus | null>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sourceUrl) {
+      if (mountedRef.current) {
+        setPlayer(null);
+        setStatus(null);
+      }
+      return;
+    }
+
+    let created: AudioPlayer | null = null;
+    let sub: { remove?: () => void } | null = null;
+    try {
+      created = createAudioPlayer(sourceUrl, {
+        updateInterval: 250,
+        keepAudioSessionActive: false,
+      });
+      playerRef.current = created;
+      if (mountedRef.current) {
+        setPlayer(created);
+        setStatus(created.currentStatus || null);
+      }
+      sub = created.addListener('playbackStatusUpdate', (nextStatus: AudioStatus) => {
+        if (mountedRef.current && playerRef.current === created) {
+          setStatus(nextStatus);
+        }
+      });
+    } catch (e) {
+      console.warn('[KathaPravah] Failed creating audio player:', e);
+    }
+
+    return () => {
+      if (sub?.remove) {
+        try { sub.remove(); } catch {}
+      }
+      if (playerRef.current === created) {
+        playerRef.current = null;
+      }
+      if (mountedRef.current) {
+        setPlayer(null);
+        setStatus(null);
+      }
+      if (created) {
+        const toDispose = created as any;
+        try { toDispose.volume = 0; } catch {}
+        try { toDispose.pause(); } catch {}
+        // Defer native AudioPlayer release off the synchronous cancel/unmount tick to prevent UI freezes.
+        setTimeout(() => {
+          try {
+            if (typeof toDispose.remove === 'function') toDispose.remove();
+            else if (typeof toDispose.release === 'function') toDispose.release();
+          } catch {}
+        }, 350);
+      }
+    };
+  }, [sourceUrl]);
+
+  return { audioPlayer: player, playerStatus: status };
+}
+
 export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   visible,
   chapter,
@@ -178,6 +251,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   const [silentElapsed, setSilentElapsed] = useState(0);
   const [audioModeReady, setAudioModeReady] = useState(false);
   const [videoFirstFrame, setVideoFirstFrame] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
 
   const finishedRef = useRef<string | null>(null);
   const silentClockRef = useRef(0);
@@ -187,6 +261,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     segIndexRef.current = segIndex;
   }, [segIndex]);
   const closingRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const videoResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVideoResumeAtRef = useRef(0);
   const lastAudioPlayKeyRef = useRef<string | null>(null);
@@ -194,15 +269,29 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   useEffect(() => {
     if (visible) {
       closingRef.current = false;
+      setIsClosing(false);
       lastAudioPlayKeyRef.current = null;
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
     }
   }, [visible]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const currentSegment: KathaSegment | null = segments[segIndex] || null;
 
   // ── Looping background video player (muted, dedicated Katha Pravah visual) ──
   const bgVideoPlayer = useSafeVideoPlayer(
-    visible ? GITA_COSMIC_MEDIA.kathaPravahVideoLocal : null,
+    visible && !isClosing ? GITA_COSMIC_MEDIA.kathaPravahVideoLocal : null,
     (player) => {
       player.loop = true;
       player.muted = true;
@@ -281,12 +370,11 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   // ── Audio source (Sutradhar voice endpoint) ──
   const backendBase = api?.defaults?.baseURL || '';
   const audioUrl =
-    visible && !speechFallbackMode && !silentMode && !isComplete && currentSegment
+    visible && !isClosing && !speechFallbackMode && !silentMode && !isComplete && currentSegment
       ? `${backendBase}/library/bhagavad-gita/story-audio/${chapter}/${currentSegment.id}`
       : null;
 
-  const audioPlayer = useAudioPlayer(audioUrl);
-  const playerStatus = useAudioPlayerStatus(audioPlayer);
+  const { audioPlayer, playerStatus } = useSafeKathaAudioPlayer(audioUrl);
 
   const isPlayingNow = speechFallbackMode
     ? wantPlaying && !isComplete && speechSpeaking
@@ -373,11 +461,11 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     }
     const timeout = setTimeout(() => {
       if (!closingRef.current) {
-        console.warn('[KathaPravah] Backend audio timed out, falling back to offline TTS.');
+        console.warn('[KathaPravah] Backend audio timed out, falling back to neural/offline TTS.');
         setNetworkSlowFallback(true);
         setSpeechFallbackMode(true);
       }
-    }, 2000);
+    }, 6500);
     return () => clearTimeout(timeout);
   }, [
     visible,
@@ -424,11 +512,11 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     playerStatus?.isLoaded,
   ]);
 
-  // Pause primary audio player when swapped or unmounted (useAudioPlayer releases it via useReleasingSharedObject)
+  // Pause primary audio player when swapped or unmounted (useSafeKathaAudioPlayer defers native release)
   useEffect(() => {
     return () => {
       try {
-        audioPlayer.pause();
+        audioPlayer?.pause();
       } catch {}
     };
   }, [audioPlayer]);
@@ -504,7 +592,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
           type: 'hindi',
           voiceGender: 'male',
           rate: 0.9,
-          offlineOnly: true,
+          offlineOnly: false,
           onStart: () => {
             if (!cancelled) setSpeechSpeaking(true);
           },
@@ -590,7 +678,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
     closingRef.current = false;
     gitaSpeechService.stop().catch(() => {});
     try {
-      audioPlayer.pause();
+      audioPlayer?.pause();
     } catch {}
     finishedRef.current = null;
     silentClockRef.current = 0;
@@ -636,6 +724,7 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
       silentClockRef.current = 0;
       segChangedAtRef.current = Date.now();
       setSilentElapsed(0);
+      setSilentMode(false);
       setIsComplete(false);
 
       if (next < 0) {
@@ -652,23 +741,36 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
   );
 
   const handleClose = useCallback(() => {
+    if (closingRef.current) return;
     closingRef.current = true;
+    setIsClosing(true);
     if (videoResumeTimerRef.current) {
       clearTimeout(videoResumeTimerRef.current);
       videoResumeTimerRef.current = null;
     }
     try {
-      audioPlayer.pause();
+      if (audioPlayer) {
+        (audioPlayer as any).volume = 0;
+        audioPlayer.pause();
+      }
     } catch {}
     try {
       if (isPlayerValid(bgVideoPlayer)) {
+        bgVideoPlayer.muted = true;
+        bgVideoPlayer.volume = 0;
         bgVideoPlayer.pause();
       }
     } catch {}
     gitaSpeechService.stop().catch(() => {});
     setIsPlayingStore(false);
     setCurrentPlayingSceneId(null);
-    onClose();
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 120);
   }, [audioPlayer, bgVideoPlayer, onClose, setIsPlayingStore, setCurrentPlayingSceneId]);
 
   const edgeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -699,7 +801,8 @@ export const KathaPravahPlayer: React.FC<KathaPravahPlayerProps> = ({
 
   return (
     <View
-      style={[styles.root, { width, height }]}
+      pointerEvents={isClosing ? 'none' : 'auto'}
+      style={[styles.root, { width, height }, isClosing && { opacity: 0 }]}
       onTouchStart={(e) => {
         if (Platform.OS === 'ios') {
           edgeTouchStartRef.current = {

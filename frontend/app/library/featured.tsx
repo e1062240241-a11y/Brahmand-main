@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, TextInput, Modal, Dimensions, Platform } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable, Image, TextInput, Modal, Dimensions, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -18,6 +18,14 @@ export default function SacredScriptures() {
   const router = useRouter();
   const [filterVisible, setFilterVisible] = useState(false);
   const [activeFilter, setActiveFilter] = useState('Vedic Literature');
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setFilterVisible(false);
+      };
+    }, [])
+  );
 
   return (
     <View style={styles.container}>
@@ -108,8 +116,14 @@ export default function SacredScriptures() {
       </ScrollView>
 
       {/* Filter Modal */}
-      <Modal visible={filterVisible} animationType="fade" transparent={true}>
+      <Modal
+        visible={filterVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setFilterVisible(false)}
+      >
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setFilterVisible(false)} />
           <View style={styles.modalContent}>
             <View style={[styles.modalHeader, { paddingTop: insets.top > 0 ? insets.top + 10 : 30 }]}>
               <Text style={styles.modalTitle}>Filter</Text>
