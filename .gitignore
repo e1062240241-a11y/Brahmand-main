@@ -424,3 +424,5 @@ Pods/
 **/.venv/
 **/.gradle/
 **/build/
+**/*.egg-info/
+.gravitas/
