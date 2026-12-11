@@ -7,7 +7,6 @@ and provides robust HTTP Range chunk streaming for media players.
 
 import asyncio
 import json
-import os
 from pathlib import Path
 import re
 from typing import Any, AsyncGenerator, Dict, Optional, Tuple
