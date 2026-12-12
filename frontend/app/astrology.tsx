@@ -119,6 +119,7 @@ export default function AstrologyScreen() {
   const router = useRouter();
   const { user, updateUser } = useAuthStore();
   const [data, setData] = useState<any>(null);
+  const dataRef = useRef<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -152,12 +153,13 @@ export default function AstrologyScreen() {
       setError('');
       setLoading(!forceRefresh);
       
-      const response = await getNakshatraReport(params);
-      if (isMountedRef.current) {
-        setData(response.data || null);
+      const response = await getNakshatraReport(params, forceRefresh);
+      if (isMountedRef.current && response?.data) {
+        dataRef.current = response.data;
+        setData(response.data);
       }
     } catch (err: any) {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && !dataRef.current) {
         setError(err?.response?.data?.detail || err?.message || 'Failed to load Kundli report');
       }
     } finally {

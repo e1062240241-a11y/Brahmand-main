@@ -27,6 +27,16 @@ class AstrologyApiService:
         # Access Token (ak-*) auth via x-astrologyapi-key header
         self._token = settings.ASTROLOGY_API_TOKEN
         self._request_lock = asyncio.Lock()
+        self._client: Optional[httpx.AsyncClient] = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        """Lazily create and reuse a shared httpx.AsyncClient for connection pooling."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(8.0),
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return self._client
 
     def _cache_key(self, lat: float, lon: float, date_str: str) -> str:
         # ~10km precision: same panchang data within ~10km, so coarser keys maximize cache hits.
@@ -39,14 +49,14 @@ class AstrologyApiService:
             "x-astrologyapi-key": self._token,
         }
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                response = await client.post(url, headers=headers, json=data)
+            client = self._get_client()
+            response = await client.post(url, headers=headers, json=data)
             if response.status_code >= 400:
                 logger.error("Astrology API error: %s - %s", response.status_code, response.text)
                 return {"error": "An internal server error occurred while fetching astrology data"}
             return response.json()
         except Exception as e:
-            logger.error("Astrology API request failed: %s", e)
+            logger.error("Astrology API request failed (%s): %s", endpoint, e)
             return {"error": "An internal server error occurred while fetching astrology data"}
 
     def _build_summary(self, sources: Dict[str, Any]) -> Dict[str, Any]:
@@ -348,8 +358,14 @@ class AstrologyApiService:
         }
 
         task_names = list(tasks.keys())
-        task_results = await asyncio.gather(*tasks.values())
-        raw_data = dict(zip(task_names, task_results))
+        task_results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        raw_data: Dict[str, Any] = {}
+        for name, res in zip(task_names, task_results):
+            if isinstance(res, Exception):
+                logger.warning("Kundli sub-endpoint %s raised exception: %s", name, res)
+                raw_data[name] = {}
+            else:
+                raw_data[name] = res
 
         # 1. Map planets
         planets_raw = raw_data.get("planets")

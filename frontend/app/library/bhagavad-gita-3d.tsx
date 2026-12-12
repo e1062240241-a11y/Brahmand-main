@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -15,7 +15,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
+import { useRouter, useNavigation, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -116,7 +116,19 @@ export default function BhagavadGita3DPage() {
   const isCompact = screenWidth < 360;
   const router = useRouter();
   const navigation = useNavigation();
-  const [isOpened, setIsOpened] = useState(false);
+  const { chapter: chapterParam, verse: verseParam } = useLocalSearchParams<{ chapter?: string; verse?: string }>();
+  const parsedChapterParam = useMemo(() => {
+    const raw = Array.isArray(chapterParam) ? chapterParam[0] : chapterParam;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 1 && n <= TOTAL_CHAPTERS ? Math.trunc(n) : null;
+  }, [chapterParam]);
+  const parsedVerseParam = useMemo(() => {
+    const raw = Array.isArray(verseParam) ? verseParam[0] : verseParam;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : null;
+  }, [verseParam]);
+
+  const [isOpened, setIsOpened] = useState(Boolean(parsedChapterParam));
   const scrollViewRef = useRef<ScrollView>(null);
   const chapterScrollRef = useRef<ScrollView>(null);
 
@@ -131,7 +143,8 @@ export default function BhagavadGita3DPage() {
 
   const { chapterNum: lastReadChapter, lastReadScrollY = 0, bookmarks = [], progressPercent } = progress;
   
-  const [currentChapter, setCurrentChapter] = useState(lastReadChapter || 1);
+  const initialTargetChapter = parsedChapterParam ?? (lastReadChapter || 1);
+  const [currentChapter, setCurrentChapter] = useState(initialTargetChapter);
   const [showBookmarksMenu, setShowBookmarksMenu] = useState(false);
   const [showChapterIndex, setShowChapterIndex] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -143,14 +156,21 @@ export default function BhagavadGita3DPage() {
   const [progressTrackWidth, setProgressTrackWidth] = useState(0);
 
   const [loading, setLoading] = useState(false);
-  const [verses, setVerses] = useState<any[]>(() => getLocalBhagavadGitaChapter(lastReadChapter || 1) || []);
-  const [totalVerses, setTotalVerses] = useState<number>(() => getLocalBhagavadGitaChapter(lastReadChapter || 1)?.length || 0);
-  const [initialScrollRestored, setInitialScrollRestored] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(12);
+  const [verses, setVerses] = useState<any[]>(() => getLocalBhagavadGitaChapter(initialTargetChapter) || []);
+  const [totalVerses, setTotalVerses] = useState<number>(() => getLocalBhagavadGitaChapter(initialTargetChapter)?.length || 0);
+  const [initialScrollRestored, setInitialScrollRestored] = useState(Boolean(parsedChapterParam && parsedVerseParam));
+  const [visibleLimit, setVisibleLimit] = useState(() =>
+    parsedVerseParam ? Math.max(15, parsedVerseParam + 8) : 12
+  );
   const fetchSeqRef = useRef(0);
   const activeChapterRef = useRef(currentChapter);
   activeChapterRef.current = currentChapter;
   const pendingReciteChapterVerseRef = useRef<{ chapter: number; index: number } | null>(null);
+  const pendingDeepLinkVerseRef = useRef<{ chapter: number; verse: number } | null>(
+    parsedChapterParam && parsedVerseParam
+      ? { chapter: parsedChapterParam, verse: parsedVerseParam }
+      : null
+  );
   
   const isChapterBookmarked = bookmarks.some(b => b.chapter === currentChapter);
 
@@ -579,7 +599,15 @@ export default function BhagavadGita3DPage() {
     if (localVerses && localVerses.length > 0) {
       setVerses(localVerses);
       setTotalVerses(localVerses.length);
-      setVisibleLimit(isResuming ? Math.max(15, Math.ceil((pct / 100) * localVerses.length) + 12) : 15);
+      const deepLinkPending = pendingDeepLinkVerseRef.current;
+      const minDeepLinkLimit =
+        deepLinkPending && deepLinkPending.chapter === chNum ? deepLinkPending.verse + 8 : 0;
+      setVisibleLimit(
+        Math.max(
+          isResuming ? Math.max(15, Math.ceil((pct / 100) * localVerses.length) + 12) : 15,
+          Math.min(localVerses.length, minDeepLinkLimit)
+        )
+      );
       setLoading(false);
     } else {
       setVerses([]);
@@ -632,9 +660,71 @@ export default function BhagavadGita3DPage() {
     startRecitingVerse(targetIdx);
   }, [currentChapter, verses, startRecitingVerse]);
 
+  useEffect(() => {
+    if (!parsedChapterParam) return;
+    setIsOpened(true);
+    setViewMode('classical');
+    if (parsedVerseParam) {
+      pendingDeepLinkVerseRef.current = { chapter: parsedChapterParam, verse: parsedVerseParam };
+      setInitialScrollRestored(true);
+    }
+    if (parsedChapterParam !== activeChapterRef.current) {
+      versePositionsRef.current = {};
+      setCurrentChapter(parsedChapterParam);
+      if (parsedVerseParam) {
+        setVisibleLimit(Math.max(15, parsedVerseParam + 8));
+      }
+    }
+    if (chapterScrollRef.current) {
+      const approxTabW = 120;
+      chapterScrollRef.current.scrollTo({
+        x: Math.max(0, (parsedChapterParam - 1) * approxTabW - 80),
+        animated: true,
+      });
+    }
+  }, [parsedChapterParam, parsedVerseParam, setViewMode]);
+
+  useEffect(() => {
+    const pending = pendingDeepLinkVerseRef.current;
+    if (!pending || pending.chapter !== currentChapter || loading || verses.length === 0) return;
+
+    const matchIdx = verses.findIndex((v: any) => Number(v?.verse) === pending.verse);
+    const targetIdx =
+      matchIdx >= 0 ? matchIdx : Math.min(Math.max(0, pending.verse - 1), verses.length - 1);
+
+    if (visibleLimit <= targetIdx + 4 && visibleLimit < verses.length) {
+      setVisibleLimit(Math.min(verses.length, targetIdx + 10));
+      return;
+    }
+
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let scrolled = false;
+    const tryScroll = () => {
+      const posY = versePositionsRef.current[targetIdx];
+      if (posY !== undefined && scrollViewRef.current) {
+        scrollViewRef.current.scrollTo({ y: Math.max(0, posY - 90), animated: true });
+        if (!scrolled) {
+          scrolled = true;
+          pendingDeepLinkVerseRef.current = null;
+        }
+      }
+    };
+
+    timers.push(setTimeout(tryScroll, 120));
+    timers.push(setTimeout(tryScroll, 350));
+    timers.push(setTimeout(() => {
+      tryScroll();
+      pendingDeepLinkVerseRef.current = null;
+    }, 750));
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, [currentChapter, loading, verses, visibleLimit]);
+
   // Restore scroll position after loaded
   useEffect(() => {
-    if (!loading && verses.length > 0 && !initialScrollRestored) {
+    if (!loading && verses.length > 0 && !initialScrollRestored && !pendingDeepLinkVerseRef.current) {
       if (lastReadScrollY > 0) {
         setTimeout(() => {
           scrollViewRef.current?.scrollTo({ y: lastReadScrollY, animated: true });

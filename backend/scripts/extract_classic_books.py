@@ -471,16 +471,108 @@ def extract_science_of_breath() -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# 5. DEVI MAHATMYAM (DURGA SAPTASHATI) — 13 Chapters
+# ---------------------------------------------------------------------------
+def extract_devi_mahatmyam() -> Dict[str, Any]:
+    reader = PdfReader(str(PDF_DIR / "devi_mahatmyam.pdf"))
+
+    chapter_titles_clean = {
+        1: "Slaying of Madhu & Kaitabha",
+        2: "Slaying of Mahishasura's Armies",
+        3: "Slaying of Mahishasura",
+        4: "Sakradi Stuti (Prayer of the Gods)",
+        5: "Devi & the Emissary Dialogue",
+        6: "Slaying of Dhumralochana",
+        7: "Slaying of Chanda & Munda",
+        8: "Slaying of Raktabija",
+        9: "Slaying of Nishumbha",
+        10: "Slaying of Shumbha",
+        11: "Narayani Stuti (Hymn to Narayani)",
+        12: "Phalashruti · Glory of Devi Mahatmyam",
+        13: "Boons to King Suratha & Vaisya Samadhi",
+    }
+    charita_labels = {
+        1: "Prathama Charitam · Chapter 1",
+        2: "Madhyama Charitam · Chapter 2",
+        3: "Madhyama Charitam · Chapter 3",
+        4: "Madhyama Charitam · Chapter 4",
+        5: "Uttama Charitam · Chapter 5",
+        6: "Uttama Charitam · Chapter 6",
+        7: "Uttama Charitam · Chapter 7",
+        8: "Uttama Charitam · Chapter 8",
+        9: "Uttama Charitam · Chapter 9",
+        10: "Uttama Charitam · Chapter 10",
+        11: "Uttama Charitam · Chapter 11",
+        12: "Uttama Charitam · Chapter 12",
+        13: "Uttama Charitam · Chapter 13",
+    }
+
+    ch_pat = re.compile(r"^Chapter\s+(\d+)\s*:\s*(.+)$", re.I)
+    chapter_lines: Dict[int, List[str]] = {n: [] for n in range(1, 14)}
+    cur_ch = 0
+
+    for p_idx in range(31, len(reader.pages)):
+        txt = reader.pages[p_idx].extract_text() or ""
+        for raw in txt.splitlines():
+            s = clean_ocr_line(raw)
+            if not s:
+                if cur_ch > 0:
+                    chapter_lines[cur_ch].append("")
+                continue
+            if s == "Devi Mahatmyam" or re.match(r"^\d+$", s):
+                continue
+            m = ch_pat.match(s)
+            if m:
+                ch_num = int(m.group(1))
+                if 1 <= ch_num <= 13:
+                    cur_ch = ch_num
+                continue
+            if cur_ch == 0:
+                continue
+            if re.match(r"^(Prathama|Madhyama|Uthama|Uttama)\s+Charith?am?$", s, re.I):
+                continue
+            if re.match(r"^\((First|Middle|The holy)\s+part|story\)$", s, re.I):
+                continue
+            if s.lower().startswith("pradhmao adhyaya"):
+                continue
+            chapter_lines[cur_ch].append(raw)
+
+    chapters = []
+    for ch_num in range(1, 14):
+        sections = split_numbered_sections(chapter_lines[ch_num])
+        chapters.append({
+            "chapter": ch_num,
+            "title": chapter_titles_clean[ch_num],
+            "subtitle": charita_labels[ch_num],
+            "sections": sections,
+        })
+
+    return {
+        "id": "devi-mahatmyam",
+        "title": "Devi Mahatmyam",
+        "title_hi": "श्री दुर्गा सप्तशती (देवी माहात्म्यम्)",
+        "subtitle": "13 Chapters · Durga Saptashati (700 Verses)",
+        "author": "Sage Mārkandeya · Trans. P. R. Ramachander",
+        "language": "English",
+        "chapter_label": "Chapter",
+        "chapters": chapters,
+    }
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    builders = [
-        extract_garuda_purana,
-        extract_devi_bhagavatam,
-        extract_advaita_bodha_deepika,
-        extract_science_of_breath,
-    ]
-    for fn in builders:
-        data = fn()
+    builders = {
+        "garuda-purana": extract_garuda_purana,
+        "devi-bhagavatam": extract_devi_bhagavatam,
+        "advaita-bodha-deepika": extract_advaita_bodha_deepika,
+        "science-of-breath": extract_science_of_breath,
+        "devi-mahatmyam": extract_devi_mahatmyam,
+    }
+    import sys
+    requested = [a for a in sys.argv[1:] if a in builders] or list(builders.keys())
+    for key in requested:
+        data = builders[key]()
         out_path = OUT_DIR / f"{data['id']}.json"
         out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         total_sections = sum(len(c["sections"]) for c in data["chapters"])

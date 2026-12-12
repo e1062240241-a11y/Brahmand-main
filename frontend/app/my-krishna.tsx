@@ -145,7 +145,7 @@ const renderInlineBold = (text: string, baseStyle: any) => {
 };
 
 type KrishnaBlock =
-  | { type: 'shloka'; refLabel: string; sanskritLines: string[]; arth?: string; meaning?: string }
+  | { type: 'shloka'; chapter: number; verse: number; refLabel: string; sanskritLines: string[]; arth?: string; meaning?: string }
   | { type: 'heading'; text: string }
   | { type: 'step'; badge: string; text: string }
   | { type: 'closing'; text: string }
@@ -170,8 +170,8 @@ const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
     );
 
     if (hasOnlyRefOrIntro && refMatch) {
-      const ch = refMatch[1] || refMatch[3];
-      const vs = refMatch[2] || refMatch[4];
+      const ch = Number(refMatch[1] || refMatch[3]);
+      const vs = Number(refMatch[2] || refMatch[4]);
       const refLabel = `Bhagavad Gita · Adhyay ${ch}, Shlok ${vs}`;
       const prefixIntro = line.replace(refMatch[0], '').replace(/[—\-:\s]+$/, '').trim();
       if (prefixIntro && !/Bhagavad Gita mein maine/i.test(prefixIntro)) {
@@ -188,7 +188,7 @@ const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
         if (!cur) {
           // Allow blank line between sanskrit and Arth:/Meaning:, break if next block isn't Arth/Meaning/Devanagari
           const nextNonEmpty = lines.slice(i + 1).find((l) => l.trim().length > 0)?.trim() || '';
-          if (/^(?:Arth|Bhaavarth|अर्थ|Meaning)\s*:/i.test(nextNonEmpty)) {
+          if (/^(?:(?:🇮🇳|🌍)\s*)?(?:Arth|Bhaavarth|अर्थ|Meaning)\s*:/i.test(nextNonEmpty)) {
             i += 1;
             continue;
           }
@@ -199,21 +199,24 @@ const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
           break;
         }
 
-        if (/^(?:Arth|Bhaavarth|अर्थ)\s*:/i.test(cur)) {
-          arth = cur.replace(/^(?:Arth|Bhaavarth|अर्थ)\s*:\s*/i, '').trim();
+        if (/^(?:🇮🇳\s*)?(?:Arth|Bhaavarth|अर्थ)\s*:/i.test(cur)) {
+          arth = cur.replace(/^(?:🇮🇳\s*)?(?:Arth|Bhaavarth|अर्थ)\s*:\s*/i, '').trim();
           i += 1;
           continue;
         }
-        if (/^Meaning\s*:/i.test(cur)) {
-          meaning = cur.replace(/^Meaning\s*:\s*/i, '').trim();
+        if (/^(?:🌍\s*)?Meaning\s*:/i.test(cur)) {
+          meaning = cur.replace(/^(?:🌍\s*)?Meaning\s*:\s*/i, '').trim();
           i += 1;
           continue;
         }
         if (/^\*\*|^\d+\.|^[-•]/.test(cur)) {
           break;
         }
-        if (/[\u0900-\u097F]/.test(cur) && !arth && !meaning) {
-          sanskritLines.push(cur);
+        if (/^(?:📜\s*)?(?:Shloka|श्लोक)\s*:/i.test(cur) || (/[\u0900-\u097F]/.test(cur) && !arth && !meaning)) {
+          const cleanShloka = cur.replace(/^(?:📜\s*)?(?:Shloka|श्लोक)\s*:\s*/i, '').trim();
+          if (cleanShloka) {
+            sanskritLines.push(cleanShloka);
+          }
           i += 1;
           continue;
         }
@@ -221,7 +224,7 @@ const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
       }
 
       if (sanskritLines.length > 0 || arth || meaning) {
-        blocks.push({ type: 'shloka', refLabel, sanskritLines, arth: arth || undefined, meaning: meaning || undefined });
+        blocks.push({ type: 'shloka', chapter: ch, verse: vs, refLabel, sanskritLines, arth: arth || undefined, meaning: meaning || undefined });
         continue;
       }
     }
@@ -264,6 +267,7 @@ const parseKrishnaMessage = (raw: string): KrishnaBlock[] => {
 };
 
 const KrishnaFormattedMessage: React.FC<{ content: string }> = React.memo(({ content }) => {
+  const router = useRouter();
   const blocks = useMemo(() => parseKrishnaMessage(content), [content]);
 
   return (
@@ -272,10 +276,31 @@ const KrishnaFormattedMessage: React.FC<{ content: string }> = React.memo(({ con
         if (block.type === 'shloka') {
           return (
             <View key={idx} style={styles.shlokaCard}>
-              <View style={styles.shlokaCardHeader}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Read Bhagavad Gita Chapter ${block.chapter} Verse ${block.verse}`}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                onPress={() =>
+                  router.push({
+                    pathname: '/library/bhagavad-gita-3d',
+                    params: {
+                      chapter: String(block.chapter),
+                      verse: String(block.verse),
+                    },
+                  } as any)
+                }
+                style={({ pressed }) => [
+                  styles.shlokaCardHeader,
+                  pressed && { opacity: 0.72 },
+                ]}
+              >
                 <Ionicons name="book-outline" size={12} color="#C2410C" />
                 <Text style={styles.shlokaRefPill}>{block.refLabel}</Text>
-              </View>
+                <View style={styles.shlokaReadAction}>
+                  <Text style={styles.shlokaReadActionText}>Read</Text>
+                  <Ionicons name="chevron-forward" size={11} color="#C2410C" />
+                </View>
+              </Pressable>
               {block.sanskritLines.length > 0 && (
                 <Text style={styles.shlokaSanskritText} selectable>
                   {block.sanskritLines.join('\n')}
@@ -2270,6 +2295,21 @@ const styles = StyleSheet.create({
     color: '#C2410C',
     fontFamily: FONTS.bold,
     letterSpacing: 0.2,
+  },
+  shlokaReadAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 4,
+    paddingLeft: 6,
+    borderLeftWidth: 1,
+    borderLeftColor: 'rgba(234, 88, 12, 0.28)',
+    gap: 1,
+  },
+  shlokaReadActionText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#C2410C',
+    fontFamily: FONTS.bold,
   },
   shlokaSanskritText: {
     fontSize: 15.5,

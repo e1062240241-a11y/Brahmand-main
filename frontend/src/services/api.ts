@@ -534,6 +534,13 @@ api.interceptors.request.use(async (config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
+  // Prevent conditional 304 Not Modified responses on GET requests
+  if ((config.method || "get").toLowerCase() === "get") {
+    config.headers = config.headers || {};
+    config.headers["Cache-Control"] = "no-cache";
+    config.headers["Pragma"] = "no-cache";
+  }
+
   // Handle FormData Content-Type override
   if (config.data instanceof FormData) {
     // For FormData, we must let the browser/native layer set the boundary
@@ -595,6 +602,17 @@ api.interceptors.response.use(
     const config = error.config;
     const method = (config?.method || "get").toLowerCase();
     const status = error.response?.status;
+
+    // Safely handle HTTP 304 Not Modified by retrying once with a cache-buster
+    if (status === 304 && config && !config._retried304) {
+      config._retried304 = true;
+      config.headers = config.headers || {};
+      config.headers["Cache-Control"] = "no-cache";
+      config.headers["Pragma"] = "no-cache";
+      config.params = { ...(config.params || {}), _t: Date.now() };
+      return api(config);
+    }
+
     const shouldRetry =
       config &&
       RETRYABLE_METHODS.has(method) &&
@@ -1975,13 +1993,16 @@ const getWithCache = async (
   cacheKey: string,
   fetchFn: () => Promise<any>,
   expiryHours = 24,
+  forceRefresh = false,
 ) => {
+  let staleCachedData: any = null;
   try {
     const cached = await AsyncStorage.getItem(cacheKey);
     if (cached) {
       const { data, timestamp } = JSON.parse(cached);
+      staleCachedData = data;
       const ageHours = (Date.now() - timestamp) / (1000 * 60 * 60);
-      if (ageHours < expiryHours) {
+      if (!forceRefresh && ageHours < expiryHours) {
         if (__DEV__) console.log(`[Cache] Hit for ${cacheKey}`);
         return { data };
       }
@@ -2008,7 +2029,10 @@ const getWithCache = async (
     return response;
   } catch (err) {
     console.error(`[Cache] Error for ${cacheKey}:`, err);
-    return fetchFn();
+    if (staleCachedData !== null) {
+      return { data: staleCachedData };
+    }
+    throw err;
   }
 };
 
@@ -2039,18 +2063,37 @@ export const getDailyHoroscope = (
     );
 };
 
-export const getNakshatraReport = (params?: {
-  dob?: string;
-  tob?: string;
-  lat?: number;
-  lon?: number;
-  tz?: number;
-}) => {
-  const paramKey = params
-    ? `${params.dob || ''}_${params.tob || ''}_${params.lat ?? ''}_${params.lon ?? ''}`
+export const getNakshatraReport = (
+  params?: {
+    dob?: string;
+    tob?: string;
+    lat?: number;
+    lon?: number;
+    tz?: number;
+    force_refresh?: boolean;
+  },
+  forceRefresh = false,
+) => {
+  const shouldForceRefresh = forceRefresh || Boolean(params?.force_refresh);
+  const queryParams = params
+    ? {
+        ...(params.dob !== undefined ? { dob: params.dob } : {}),
+        ...(params.tob !== undefined ? { tob: params.tob } : {}),
+        ...(params.lat !== undefined ? { lat: params.lat } : {}),
+        ...(params.lon !== undefined ? { lon: params.lon } : {}),
+        ...(params.tz !== undefined ? { tz: params.tz } : {}),
+      }
+    : undefined;
+  const paramKey = queryParams
+    ? `${queryParams.dob || ''}_${queryParams.tob || ''}_${queryParams.lat ?? ''}_${queryParams.lon ?? ''}`
     : 'default';
   const cacheKey = `v2_nakshatra_${paramKey}`;
-  return getWithCache(cacheKey, () => api.get("/astrology/nakshatra", { params }), 15 * 60 * 1000);
+  return getWithCache(
+    cacheKey,
+    () => api.get("/astrology/nakshatra", { params: queryParams }),
+    24,
+    shouldForceRefresh,
+  );
 };
 
 export const searchBirthCity = (q: string) => {
@@ -2942,6 +2985,26 @@ export const getFestivalFromIndexO1 = (key?: string | null): FestivalRawItem | n
 let festivalListCache: { data: any; timestamp: number } | null = null;
 const FESTIVAL_CACHE_TTL = 30 * 60 * 1000; // 30 minutes in-memory cache
 const FESTIVAL_STORAGE_KEY = 'brahmand_festivals_cache_v1';
+
+export const getCachedFestivalListSync = () => {
+  return festivalListCache?.data ?? null;
+};
+
+export const getPersistedFestivalList = async () => {
+  if (festivalListCache?.data) {
+    return festivalListCache.data;
+  }
+  try {
+    const persisted = await AsyncStorage.getItem(FESTIVAL_STORAGE_KEY);
+    if (persisted) {
+      const parsed = JSON.parse(persisted);
+      if (parsed?.data) {
+        return parsed.data;
+      }
+    }
+  } catch {}
+  return null;
+};
 
 export const getFestivalList = async (forceRefresh = false) => {
   const now = Date.now();

@@ -48,6 +48,7 @@ export default function ContinueReadingPage() {
       'devi-bhagavatam': '/library/book/devi-bhagavatam',
       'advaita-bodha-deepika': '/library/book/advaita-bodha-deepika',
       'science-of-breath': '/library/book/science-of-breath',
+      'devi-mahatmyam': '/library/book/devi-mahatmyam',
     };
     const route = routeMap[bookId] || `/library/${bookId}`;
     router.push(route as any);
@@ -59,6 +60,7 @@ export default function ContinueReadingPage() {
       'devi-bhagavatam': require('../../assets/images/library/devi_bhagavatam.webp'),
       'advaita-bodha-deepika': require('../../assets/images/library/advaita_bodha_deepika.webp'),
       'science-of-breath': require('../../assets/images/library/science_of_breath.webp'),
+      'devi-mahatmyam': require('../../assets/images/library/devi_mahatmyam.webp'),
       'ramcharitmanas': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_1.webp' },
       'rigveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_2.webp' },
       'yajurveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' },
@@ -88,6 +90,7 @@ export default function ContinueReadingPage() {
       'devi-bhagavatam': 'देवी भागवत महापुराण',
       'advaita-bodha-deepika': 'अद्वैत बोध दीपिका',
       'science-of-breath': 'प्राण और श्वास विज्ञान',
+      'devi-mahatmyam': 'श्री दुर्गा सप्तशती',
     };
     const titlesEn: Record<string, string> = {
       'bhagvad-geeta': 'Bhagavad Gita',
@@ -102,6 +105,7 @@ export default function ContinueReadingPage() {
       'devi-bhagavatam': 'Sri Devi Bhagavatam',
       'advaita-bodha-deepika': 'Advaita Bodha Deepika',
       'science-of-breath': 'Science of Breath',
+      'devi-mahatmyam': 'Devi Mahatmyam',
     };
     return (isHindi ? titlesHi[bookId] : titlesEn[bookId]) || bookId;
   };

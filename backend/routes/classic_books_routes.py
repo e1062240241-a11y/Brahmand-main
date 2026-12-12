@@ -30,6 +30,7 @@ ALLOWED_BOOK_IDS = (
     "devi-bhagavatam",
     "advaita-bodha-deepika",
     "science-of-breath",
+    "devi-mahatmyam",
 )
 
 router = APIRouter(prefix="/library/books", tags=["Classic Books"])

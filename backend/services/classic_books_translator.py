@@ -21,6 +21,7 @@ BOOK_DISPLAY_NAMES = {
     "devi-bhagavatam": "Sri Devi Bhagavatam",
     "advaita-bodha-deepika": "Advaita Bodha Deepika",
     "science-of-breath": "Science of Breath",
+    "devi-mahatmyam": "Devi Mahatmyam (Durga Saptashati)",
 }
 
 _db_init_lock = asyncio.Lock()
@@ -361,26 +362,32 @@ async def _call_groq(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dic
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is not configured")
 
+    last_err = "unknown"
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "llama-3.3-70b-versatile",
+        for model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"):
+            payload: Dict[str, Any] = {
+                "model": model,
                 "response_format": {"type": "json_object"},
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.15,
-            },
-        )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text[:200]}")
+            }
+            if model.startswith("openai/gpt-oss"):
+                payload["reasoning_effort"] = "low"
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                content = body["choices"][0]["message"]["content"]
+                return _parse_json_payload(content, chunk)
+            last_err = f"Groq {model} HTTP {resp.status_code}: {resp.text[:200]}"
 
-    body = resp.json()
-    content = body["choices"][0]["message"]["content"]
-    return _parse_json_payload(content, chunk)
+    raise RuntimeError(last_err)
 
 
 async def _call_nvidia(prompt: str, chunk: List[Tuple[int, str]]) -> Dict[int, Dict[str, str]]:

@@ -12,6 +12,7 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,7 +31,11 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
-import { getFestivalList } from '../src/services/api';
+import {
+  getFestivalList,
+  getCachedFestivalListSync,
+  getPersistedFestivalList,
+} from '../src/services/api';
 import { useAuthStore } from '../src/store/authStore';
 import { CustomLoader } from '../src/components/CustomLoader';
 import { getFestivalImage } from '../src/constants/festivalImages';
@@ -66,13 +71,12 @@ interface HeroHeaderProps {
   userName: string;
   nextFestivalName: string;
   isHindi?: boolean;
-  onTypingComplete: () => void;
+  onTypingComplete?: () => void;
 }
 
 interface FestivalItemProps {
   festival: FestivalItemData;
   index: number;
-  isReady: boolean;
   isHindi?: boolean;
   onPress: (index: number) => void;
 }
@@ -130,6 +134,33 @@ const getDaysUntilLabel = (dateStr?: string, isHindi: boolean = false): string =
 };
 
 /**
+ * Filter upcoming festivals and sort chronologically (nearest first).
+ */
+const normalizeAndSortFestivals = (raw: any): FestivalItemData[] => {
+  const items: FestivalItemData[] = Array.isArray(raw?.data)
+    ? raw.data
+    : Array.isArray(raw)
+    ? raw
+    : [];
+  if (items.length === 0) return [];
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const upcoming = items.filter((f: FestivalItemData) => {
+    if (!f.date) return true;
+    return new Date(f.date) >= today;
+  });
+
+  const sorted = [...upcoming].sort(
+    (a: FestivalItemData, b: FestivalItemData) =>
+      new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
+
+  return sorted.length > 0 ? sorted : items;
+};
+
+/**
  * Extract display name from festival data object
  */
 const getFestivalDisplayName = (festival?: FestivalItemData | null, isHindi: boolean = false): string => {
@@ -172,7 +203,7 @@ const HeroHeader: React.FC<HeroHeaderProps> = React.memo(({
     if (reducedMotion) {
       subtitleOpacity.value = 1;
       subtitleTranslateY.value = 0;
-      onTypingComplete();
+      onTypingComplete?.();
       return;
     }
 
@@ -183,7 +214,7 @@ const HeroHeader: React.FC<HeroHeaderProps> = React.memo(({
       if (idx >= targetGreeting.length) {
         clearInterval(timer);
         setIsTyping(false);
-        onTypingComplete();
+        onTypingComplete?.();
 
         // 200ms delay after typing finishes, followed by 400ms cubic transition
         subtitleOpacity.value = withDelay(
@@ -260,42 +291,19 @@ const HeroHeader: React.FC<HeroHeaderProps> = React.memo(({
 
 HeroHeader.displayName = 'HeroHeader';
 
-// --- 2. Cascading Festival List Card ---
-const FestivalItem: React.FC<FestivalItemProps> = React.memo(({ festival, index, isReady, isHindi = false, onPress }: FestivalItemProps) => {
-  const reducedMotion = useReducedMotion();
+// --- 2. Festival List Card (renders immediately; never blocks on HeroHeader typing) ---
+const FestivalItem: React.FC<FestivalItemProps> = React.memo(({ festival, index, isHindi = false, onPress }: FestivalItemProps) => {
   const color = CARD_COLORS[index % CARD_COLORS.length];
   const festivalName = getFestivalDisplayName(festival, isHindi);
   const festivalImg = useMemo(() => getFestivalImage(festival), [festival]);
   const formattedDate = useMemo(() => formatFestivalDate(festival.date), [festival.date]);
 
-  const cardOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const cardTranslateY = useSharedValue(reducedMotion ? 0 : 24);
-
   const handlePress = useCallback(() => {
     onPress(index);
   }, [onPress, index]);
 
-  useEffect(() => {
-    if (reducedMotion) {
-      cardOpacity.value = 1;
-      cardTranslateY.value = 0;
-      return;
-    }
-
-    if (isReady) {
-      const delay = 350 + index * 60;
-      cardOpacity.value = withDelay(delay, withTiming(1, { duration: 380, easing: EASING_CUBIC }));
-      cardTranslateY.value = withDelay(delay, withTiming(0, { duration: 400, easing: EASING_CUBIC }));
-    }
-  }, [isReady, index, reducedMotion, cardOpacity, cardTranslateY]);
-
-  const animatedCardStyle = useAnimatedStyle(() => ({
-    opacity: cardOpacity.value,
-    transform: [{ translateY: cardTranslateY.value }],
-  }));
-
   return (
-    <Animated.View style={animatedCardStyle}>
+    <View>
       <TouchableOpacity
         activeOpacity={0.9}
         style={styles.cardTouchable}
@@ -330,7 +338,7 @@ const FestivalItem: React.FC<FestivalItemProps> = React.memo(({ festival, index,
           </View>
         </View>
       </TouchableOpacity>
-    </Animated.View>
+    </View>
   );
 });
 
@@ -340,17 +348,23 @@ FestivalItem.displayName = 'FestivalItem';
 const FestivalPage: React.FC = () => {
   const router = useRouter();
   const { user } = useAuthStore();
-  const [festivals, setFestivals] = useState<FestivalItemData[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const initialCachedFestivals = useMemo(
+    () => normalizeAndSortFestivals(getCachedFestivalListSync()),
+    []
+  );
+  const [festivals, setFestivals] = useState<FestivalItemData[]>(initialCachedFestivals);
+  const [loading, setLoading] = useState<boolean>(initialCachedFestivals.length === 0);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [isBackgroundRefreshing, setIsBackgroundRefreshing] = useState<boolean>(false);
   const [allRemindersEnabled, setAllRemindersEnabled] = useState<boolean>(false);
   const [isTogglingAll, setIsTogglingAll] = useState<boolean>(false);
   const [ekadashiEnabled, setEkadashiEnabled] = useState<boolean>(false);
   const [isTogglingEkadashi, setIsTogglingEkadashi] = useState<boolean>(false);
   const [showEkadashiModal, setShowEkadashiModal] = useState<boolean>(false);
-  const [isTypingComplete, setIsTypingComplete] = useState<boolean>(false);
 
   // Use useRef for mount check to safely guard async calls and avoid state updates after unmount
   const isMountedRef = useRef<boolean>(true);
+  const festivalsRef = useRef<FestivalItemData[]>(initialCachedFestivals);
   const isHindi = user?.language === 'hi';
 
   const upcomingEkadashis = useMemo<EkadashiEntry[]>(() => getUpcomingEkadashis(new Date(), 12), []);
@@ -371,47 +385,72 @@ const FestivalPage: React.FC = () => {
     }
   }, []);
 
-  // Fetch festival list on mount
+  /**
+   * Stale-while-revalidate festival loader:
+   * 1. Show cached data immediately (no full-screen loader when cache exists).
+   * 2. Fetch fresh data in the background.
+   * 3. Replace list only on success; keep existing data on failure.
+   */
+  const refreshFestivalsFromApi = useCallback(async (isPullToRefresh = false) => {
+    if (isPullToRefresh) {
+      setRefreshing(true);
+    } else if (festivalsRef.current.length > 0) {
+      setIsBackgroundRefreshing(true);
+    }
+
+    try {
+      const response = await getFestivalList(true);
+      const freshList = normalizeAndSortFestivals(response);
+      if (isMountedRef.current && freshList.length > 0) {
+        festivalsRef.current = freshList;
+        setFestivals(freshList);
+        InteractionManager.runAfterInteractions(() => {
+          if (isMountedRef.current) {
+            syncFestivalReminders(freshList).catch(console.warn);
+          }
+        });
+      }
+    } catch (err) {
+      // Keep existing cached/displayed festival data on network failure
+      console.warn('Failed to refresh festivals in background:', err);
+    } finally {
+      if (isMountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setIsBackgroundRefreshing(false);
+      }
+    }
+  }, []);
+
+  // Load cached festivals immediately on mount, then refresh quietly in the background
   useEffect(() => {
     isMountedRef.current = true;
 
     const loadFestivals = async () => {
-      try {
-        const response = await getFestivalList();
-        const items: FestivalItemData[] = response?.data || response || [];
-
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        const upcoming = (Array.isArray(items) ? items : []).filter((f: FestivalItemData) => {
-          if (!f.date) return true;
-          return new Date(f.date) >= today;
-        });
-
-        const sorted = upcoming.sort(
-          (a: FestivalItemData, b: FestivalItemData) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
-
-        const finalList = sorted.length > 0 ? sorted : items;
-
-        if (isMountedRef.current) {
-          setFestivals(finalList);
-          setLoading(false);
-        }
-
-        InteractionManager.runAfterInteractions(() => {
-          if (isMountedRef.current) {
-            checkGlobalReminderState();
-            syncFestivalReminders(finalList).catch(console.warn);
-            syncEkadashiReminders(isHindi).catch(console.warn);
-          }
-        });
-      } catch (err) {
-        console.warn('Failed to load festivals', err);
-        if (isMountedRef.current) {
+      // 1. Hydrate from persistent cache immediately if memory cache was empty
+      if (festivalsRef.current.length === 0) {
+        const persisted = await getPersistedFestivalList();
+        const cachedList = normalizeAndSortFestivals(persisted);
+        if (isMountedRef.current && cachedList.length > 0) {
+          festivalsRef.current = cachedList;
+          setFestivals(cachedList);
           setLoading(false);
         }
       }
+
+      // 2. Sync reminder states without blocking initial render
+      InteractionManager.runAfterInteractions(() => {
+        if (isMountedRef.current) {
+          checkGlobalReminderState();
+          syncEkadashiReminders(isHindi).catch(console.warn);
+          if (festivalsRef.current.length > 0) {
+            syncFestivalReminders(festivalsRef.current).catch(console.warn);
+          }
+        }
+      });
+
+      // 3. Quietly fetch fresh data in the background
+      await refreshFestivalsFromApi(false);
     };
 
     loadFestivals();
@@ -419,7 +458,11 @@ const FestivalPage: React.FC = () => {
     return () => {
       isMountedRef.current = false;
     };
-  }, [checkGlobalReminderState, isHindi]);
+  }, [checkGlobalReminderState, isHindi, refreshFestivalsFromApi]);
+
+  const handleRefresh = useCallback(() => {
+    refreshFestivalsFromApi(true);
+  }, [refreshFestivalsFromApi]);
 
   const showNotificationError = useCallback(
     (err: any) => {
@@ -516,10 +559,6 @@ const FestivalPage: React.FC = () => {
     [router, festivals]
   );
 
-  const handleTypingComplete = useCallback(() => {
-    setIsTypingComplete(true);
-  }, []);
-
   const handleBackPress = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
@@ -545,12 +584,11 @@ const FestivalPage: React.FC = () => {
       <FestivalItem
         festival={item}
         index={index}
-        isReady={isTypingComplete}
         isHindi={isHindi}
         onPress={handleItemPress}
       />
     ),
-    [handleItemPress, isHindi, isTypingComplete]
+    [handleItemPress, isHindi]
   );
 
   const keyExtractor = useCallback(
@@ -565,7 +603,6 @@ const FestivalPage: React.FC = () => {
           userName={userName}
           nextFestivalName={nextFestivalName}
           isHindi={isHindi}
-          onTypingComplete={handleTypingComplete}
         />
 
         {/* Ekadashi Vrat Reminder Banner Card */}
@@ -661,6 +698,9 @@ const FestivalPage: React.FC = () => {
           <Text style={styles.festivalsListCount}>
             {festivals.length > 0 ? `(${festivals.length})` : ''}
           </Text>
+          {isBackgroundRefreshing && (
+            <ActivityIndicator size="small" color="#B84A00" style={{ marginLeft: 8 }} />
+          )}
         </View>
       </View>
     ),
@@ -668,22 +708,14 @@ const FestivalPage: React.FC = () => {
       userName,
       nextFestivalName,
       isHindi,
-      handleTypingComplete,
       festivals.length,
+      isBackgroundRefreshing,
       nextEkadashi,
       ekadashiEnabled,
       isTogglingEkadashi,
       handleToggleEkadashi,
     ]
   );
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <CustomLoader size={70} message={isHindi ? 'त्योहार लोड हो रहे हैं...' : 'Loading Festivals...'} />
-      </View>
-    );
-  }
 
   return (
     <LinearGradient
@@ -732,6 +764,21 @@ const FestivalPage: React.FC = () => {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={listHeader}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor="#B84A00"
+              colors={['#B84A00']}
+            />
+          }
+          ListEmptyComponent={
+            loading ? (
+              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                <CustomLoader size={60} message={isHindi ? 'त्योहार लोड हो रहे हैं...' : 'Loading Festivals...'} />
+              </View>
+            ) : null
+          }
         />
 
         {/* Upcoming Ekadashi Schedule & Reminder Modal */}

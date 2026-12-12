@@ -11,15 +11,112 @@ Retrieval strategy:
    Romanized Sanskrit transliterations, word meanings, and Hinglish/emotion synonym expansion.
 """
 import asyncio
+import importlib.util
 import json
 import logging
 import math
 import os
 import re
+import sys
+import threading
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+MY_KRISHNA_RAG_DIR = Path("/Users/Developer/my_krishna_rag")
+if str(MY_KRISHNA_RAG_DIR) not in sys.path:
+    sys.path.append(str(MY_KRISHNA_RAG_DIR))
 
 logger = logging.getLogger(__name__)
+
+_pipeline_lock = threading.Lock()
+_my_krishna_retriever: Optional[Any] = None
+_my_krishna_generator: Optional[Any] = None
+_my_krishna_classes: Optional[Tuple[Any, Any]] = None
+
+
+def _import_my_krishna_classes() -> Tuple[Any, Any]:
+    """
+    Import HybridGitaRetriever and KrishnaGenerator from MY_KRISHNA_RAG_DIR
+    without clobbering Brahmand backend's `config` package in sys.modules.
+    """
+    global _my_krishna_classes
+    if _my_krishna_classes is not None:
+        return _my_krishna_classes
+
+    from dotenv import load_dotenv
+
+    rag_env = MY_KRISHNA_RAG_DIR / ".env"
+    if rag_env.exists():
+        load_dotenv(rag_env, override=True)
+
+    rag_dir_str = str(MY_KRISHNA_RAG_DIR)
+    prev_config = sys.modules.get("config")
+    added_front = False
+    if sys.path[0] != rag_dir_str:
+        sys.path.insert(0, rag_dir_str)
+        added_front = True
+
+    try:
+        cfg_spec = importlib.util.spec_from_file_location(
+            "config", MY_KRISHNA_RAG_DIR / "config.py"
+        )
+        if cfg_spec is None or cfg_spec.loader is None:
+            raise ImportError(f"Could not load config.py from {MY_KRISHNA_RAG_DIR}")
+        rag_cfg = importlib.util.module_from_spec(cfg_spec)
+        sys.modules["config"] = rag_cfg
+        cfg_spec.loader.exec_module(rag_cfg)
+
+        import indexer  # noqa: F401
+        import retriever
+        import generator
+
+        _my_krishna_classes = (
+            retriever.HybridGitaRetriever,
+            generator.KrishnaGenerator,
+        )
+        return _my_krishna_classes
+    finally:
+        if prev_config is not None:
+            sys.modules["config"] = prev_config
+        else:
+            sys.modules.pop("config", None)
+        if added_front and sys.path and sys.path[0] == rag_dir_str:
+            sys.path.pop(0)
+
+
+def initialize_my_krishna_rag() -> Tuple[Any, Any]:
+    """Initialize and cache ChromaDB + HybridGitaRetriever + KrishnaGenerator once."""
+    global _my_krishna_retriever, _my_krishna_generator
+    if _my_krishna_retriever is not None and _my_krishna_generator is not None:
+        return _my_krishna_retriever, _my_krishna_generator
+
+    with _pipeline_lock:
+        if _my_krishna_retriever is None or _my_krishna_generator is None:
+            RetrieverCls, GeneratorCls = _import_my_krishna_classes()
+            logger.info("[MyKrishnaRAG] Initializing HybridGitaRetriever & KrishnaGenerator...")
+            _my_krishna_retriever = RetrieverCls()
+            _my_krishna_generator = GeneratorCls()
+            logger.info(
+                "[MyKrishnaRAG] Ready (collection_count=%d)",
+                _my_krishna_retriever.collection.count(),
+            )
+    return _my_krishna_retriever, _my_krishna_generator
+
+
+def ask_my_krishna(query: str) -> str:
+    """Run query rewrite -> hybrid retrieval -> reranking -> grounded generation."""
+    clean_query = (query or "").strip()
+    if not clean_query:
+        return "Hey mere bhakta! Main tumhari baat sun raha hoon. Batao aaj mann mein kya chal raha hai? Jai Shri Krishna! 🙏"
+
+    ret, gen = initialize_my_krishna_rag()
+    retrieval = ret.retrieve(clean_query)
+    return gen.generate(clean_query, retrieval.top_verses)
+
+
+async def ask_my_krishna_async(query: str) -> str:
+    """Async wrapper for the My Krishna RAG pipeline (rewriting -> retrieval -> generation)."""
+    return await asyncio.to_thread(ask_my_krishna, query)
 
 # ── ChromaDB config ──────────────────────────────────────────────────────────
 CHROMA_API_KEY    = os.environ.get("CHROMA_API_KEY", "")
@@ -638,6 +735,18 @@ def run_startup_diagnostics() -> dict:
         report["chromadb_installed"] = True
     except ModuleNotFoundError:
         _chroma_disabled_reason = "chromadb_not_installed"
+
+    try:
+        ret, _gen = initialize_my_krishna_rag()
+        count = ret.collection.count()
+        report["chromadb_connected"] = True
+        report["collection_exists"] = True
+        report["collection_count"] = count
+        report["local_verses_loaded"] = len(ret.verses)
+        report["rag_mode"] = "my_krishna_rag_hybrid"
+        return report
+    except Exception as init_err:
+        logger.warning("[RAG] MyKrishnaRAG singleton init failed (%s) — falling back to legacy diagnostics.", init_err)
 
     if report["chromadb_installed"] and CHROMA_API_KEY and CHROMA_TENANT:
         try:

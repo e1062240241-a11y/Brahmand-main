@@ -1,6 +1,7 @@
 """Firebase Messaging Service with Real-time Support"""
 import logging
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 
 from config.firebase_config import get_firestore
@@ -26,6 +27,17 @@ class FirebaseMessagingService:
     # In-memory circular buffer for community chats (Max 50 messages per chat_id)
     # COMMUNITY_BUFFERS: Dict[str, deque]
     COMMUNITY_BUFFERS: Dict[str, deque] = {}
+    COMMUNITY_BUFFER_TIMESTAMPS: Dict[str, float] = {}
+    COMMUNITY_BUFFER_TTL_SECONDS: float = 30.0
+
+    @staticmethod
+    def _clean_message_dict(msg: Dict[str, Any]) -> Dict[str, Any]:
+        """Return a JSON-safe copy of a message dict (strip Firestore Sentinel objects)."""
+        cleaned = dict(msg)
+        ts = cleaned.get('timestamp')
+        if ts is not None and type(ts).__name__ == 'Sentinel':
+            cleaned['timestamp'] = cleaned.get('created_at') or datetime.now(timezone.utc).isoformat()
+        return cleaned
 
     # Socket.IO reference for real-time
     sio = None
@@ -189,6 +201,7 @@ class FirebaseMessagingService:
             )
         
         # Create message in subcollection
+        now_iso = datetime.now(timezone.utc).isoformat()
         message_data = {
             'sender_id': user_id,
             'sender_name': user['name'],
@@ -198,8 +211,8 @@ class FirebaseMessagingService:
             'verification_level': user.get('verification_level', 'state'),
             'content': content,
             'message_type': message_type,
-            'created_at': datetime.utcnow(),
-            'timestamp': firestore.SERVER_TIMESTAMP
+            'created_at': now_iso,
+            'timestamp': now_iso,
         }
         if media_url:
             message_data['media_url'] = media_url
@@ -214,14 +227,18 @@ class FirebaseMessagingService:
         if start_time:
             message_data['start_time'] = start_time
         
-        message_id = await db.add_message_to_chat(chat_id, message_data)
+        message_id = await db.add_message_to_chat(chat_id, message_data.copy())
         message_data['id'] = message_id
         message_data['chat_id'] = chat_id
+        message_data['community_id'] = community_id
+        message_data['subgroup_type'] = subgroup_type
+        message_data = FirebaseMessagingService._clean_message_dict(message_data)
         
         # Push message into In-Memory Circular Buffer (Max 50)
         if chat_id not in FirebaseMessagingService.COMMUNITY_BUFFERS:
             FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id] = deque(maxlen=50)
         FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id].append(message_data)
+        FirebaseMessagingService.COMMUNITY_BUFFER_TIMESTAMPS[chat_id] = time.monotonic()
 
         # Update chat's last message
         await db._run_sync(
@@ -301,18 +318,25 @@ class FirebaseMessagingService:
 
         chat_id = FirebaseMessagingService._get_chat_id('community', community_id, subgroup_type)
         
-        # 1. Initial Open (before_timestamp is None) -> Serve from In-Memory Circular Buffer (0 DB Reads)
+        # 1. Initial Open (before_timestamp is None) -> Serve from In-Memory Circular Buffer if fresh
         if not before_timestamp:
-            if chat_id in FirebaseMessagingService.COMMUNITY_BUFFERS and len(FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id]) > 0:
-                buffered = list(FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id])
+            buf_age = time.monotonic() - FirebaseMessagingService.COMMUNITY_BUFFER_TIMESTAMPS.get(chat_id, 0.0)
+            if (
+                chat_id in FirebaseMessagingService.COMMUNITY_BUFFERS
+                and len(FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id]) > 0
+                and buf_age < FirebaseMessagingService.COMMUNITY_BUFFER_TTL_SECONDS
+            ):
+                buffered = [FirebaseMessagingService._clean_message_dict(m) for m in FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id]]
                 messages = buffered[-limit:] if len(buffered) > limit else buffered
                 logger.debug(f"⚡ In-Memory Buffer HIT for {chat_id} ({len(messages)} msgs, 0 DB reads)")
             else:
-                # Cold Start Warm-Up: Fetch last 50 messages from Firestore into memory
+                # Cold Start / TTL Refresh: Fetch last 50 messages from Firestore into memory
                 messages = await db.get_chat_messages(chat_id, 50)
-                FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id] = deque(messages, maxlen=50)
-                messages = messages[-limit:] if len(messages) > limit else messages
-                logger.info(f"❄️ Cold Start Warm-Up for {chat_id}: Populated buffer with {len(FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id])} msgs")
+                cleaned = [FirebaseMessagingService._clean_message_dict(m) for m in messages]
+                FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id] = deque(cleaned, maxlen=50)
+                FirebaseMessagingService.COMMUNITY_BUFFER_TIMESTAMPS[chat_id] = time.monotonic()
+                messages = cleaned[-limit:] if len(cleaned) > limit else cleaned
+                logger.info(f"❄️ Buffer Refresh for {chat_id}: Populated buffer with {len(FirebaseMessagingService.COMMUNITY_BUFFERS[chat_id])} msgs")
         else:
             # 2. Historical Pagination (before_timestamp provided) -> Query Firestore
             parsed_timestamp = None
@@ -381,6 +405,7 @@ class FirebaseMessagingService:
                 }
             )
         
+        now_iso = datetime.now(timezone.utc).isoformat()
         message_data = {
             'sender_id': user_id,
             'sender_name': user['name'],
@@ -388,13 +413,14 @@ class FirebaseMessagingService:
             'sender_sl_id': user.get('sl_id'),
             'content': content,
             'message_type': message_type,
-            'created_at': datetime.utcnow(),
-            'timestamp': firestore.SERVER_TIMESTAMP
+            'created_at': now_iso,
+            'timestamp': now_iso,
         }
         
-        message_id = await db.add_message_to_chat(chat_id, message_data)
+        message_id = await db.add_message_to_chat(chat_id, message_data.copy())
         message_data['id'] = message_id
         message_data['chat_id'] = chat_id
+        message_data = FirebaseMessagingService._clean_message_dict(message_data)
         
         await db._run_sync(
             chat_ref.update,
@@ -470,6 +496,7 @@ class FirebaseMessagingService:
                 }
             )
         
+        now_iso = datetime.now(timezone.utc).isoformat()
         message_data = {
             'sender_id': sender_id,
             'sender_name': sender['name'],
@@ -479,13 +506,14 @@ class FirebaseMessagingService:
             'content': content,
             'message_type': message_type,
             'read': False,
-            'created_at': datetime.utcnow(),
-            'timestamp': firestore.SERVER_TIMESTAMP
+            'created_at': now_iso,
+            'timestamp': now_iso,
         }
         
-        message_id = await db.add_message_to_chat(chat_id, message_data)
+        message_id = await db.add_message_to_chat(chat_id, message_data.copy())
         message_data['id'] = message_id
         message_data['chat_id'] = chat_id
+        message_data = FirebaseMessagingService._clean_message_dict(message_data)
         
         await db._run_sync(
             chat_ref.update,

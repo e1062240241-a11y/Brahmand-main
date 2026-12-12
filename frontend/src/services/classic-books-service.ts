@@ -5,7 +5,8 @@ export type ClassicBookId =
   | 'garuda-purana'
   | 'devi-bhagavatam'
   | 'advaita-bodha-deepika'
-  | 'science-of-breath';
+  | 'science-of-breath'
+  | 'devi-mahatmyam';
 
 export interface ClassicSection {
   number: string;
@@ -111,6 +112,17 @@ export const CLASSIC_BOOKS_META: Record<ClassicBookId, ClassicBookMeta> = {
     totalChapters: 16,
     accentColor: '#1B6B63',
     keywords: 'science of breath pranayama prana yoga breathing yogi प्राण श्वास',
+  },
+  'devi-mahatmyam': {
+    id: 'devi-mahatmyam',
+    title: 'Devi Mahatmyam',
+    titleHi: 'श्री दुर्गा सप्तशती',
+    subtitle: '13 CHAPTERS · DURGA SAPTASHATI',
+    author: 'Sage Mārkandeya',
+    chapterLabel: 'Chapter',
+    totalChapters: 13,
+    accentColor: '#9E1B32',
+    keywords: 'devi mahatmyam durga saptashati chandi path markandeya shakti दुर्गा सप्तशती देवी माहात्म्यम्',
   },
 };
 

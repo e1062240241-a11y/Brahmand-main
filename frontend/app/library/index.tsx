@@ -38,7 +38,7 @@ import { getThoughtOfTheDay } from '../../src/constants/dailyThoughts';
 import { useLibraryStore } from '../../src/store/libraryStore';
 import { useLanguageStore } from '../../src/utils/i18n';
 import { scheduleDailyScriptureNotifications } from '../../src/services/pushNotifications';
-import { gitaSpeechService } from '../../src/services/gita-speech-service';
+import { ThoughtShareModal } from '../../src/components/library/ThoughtShareModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -169,6 +169,7 @@ const garudaPuranaCover = require('../../assets/images/library/garuda_puran.webp
 const deviBhagavatamCover = require('../../assets/images/library/devi_bhagavatam.webp');
 const advaitaBodhaDeepikaCover = require('../../assets/images/library/advaita_bodha_deepika.webp');
 const scienceOfBreathCover = require('../../assets/images/library/science_of_breath.webp');
+const deviMahatmyamCover = require('../../assets/images/library/devi_mahatmyam.webp');
 const diyaImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_diya_new.webp' };
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -294,9 +295,57 @@ const BOOKS: LibraryBookItem[] = [
     cover: garudaPuranaCover,
     route: '/library/book/garuda-purana',
     category: 'epics',
-    hasTranslations: false,
-    badgeLabel: 'EN · Audio',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
     keywords: 'garuda purana garud saroddhara vishnu dharma liberation गरुड़ पुराण',
+  },
+  {
+    id: 'devi-mahatmyam',
+    title: 'Devi Mahatmyam',
+    titleHi: 'श्री दुर्गा सप्तशती',
+    subtitle: '13 CHAPTERS · DURGA SAPTASHATI',
+    cover: deviMahatmyamCover,
+    route: '/library/book/devi-mahatmyam',
+    category: 'epics',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'devi mahatmyam durga saptashati chandi path markandeya shakti दुर्गा सप्तशती देवी माहात्म्यम्',
+  },
+  {
+    id: 'devi-bhagavatam',
+    title: 'Sri Devi Bhagavatam',
+    titleHi: 'देवी भागवत महापुराण',
+    subtitle: '12 SKANDHAS · DIVINE MOTHER',
+    cover: deviBhagavatamCover,
+    route: '/library/book/devi-bhagavatam',
+    category: 'epics',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'devi bhagavatam bhagavata purana shakti durga gayatri देवी भागवत',
+  },
+  {
+    id: 'advaita-bodha-deepika',
+    title: 'Advaita Bodha Deepika',
+    titleHi: 'अद्वैत बोध दीपिका',
+    subtitle: 'LAMP OF NON-DUAL KNOWLEDGE',
+    cover: advaitaBodhaDeepikaCover,
+    route: '/library/book/advaita-bodha-deepika',
+    category: 'vedic',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'advaita bodha deepika vedanta non dual self atman brahman अद्वैत बोध दीपिका',
+  },
+  {
+    id: 'science-of-breath',
+    title: 'Science of Breath',
+    titleHi: 'प्राण और श्वास विज्ञान',
+    subtitle: 'YOGIC PRĀṆĀYĀMA PHILOSOPHY',
+    cover: scienceOfBreathCover,
+    route: '/library/book/science-of-breath',
+    category: 'vedic',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'science of breath pranayama prana yoga breathing yogi प्राण श्वास',
   },
 ];
 
@@ -310,35 +359,7 @@ interface UpcomingBookItem {
   keywords: string;
 }
 
-const UPCOMING_BOOKS: UpcomingBookItem[] = [
-  {
-    id: 'devi-bhagavatam',
-    title: 'Sri Devi Bhagavatam',
-    titleHi: 'देवी भागवत महापुराण',
-    subtitle: '12 SKANDHAS · DIVINE MOTHER',
-    cover: deviBhagavatamCover,
-    category: 'epics',
-    keywords: 'devi bhagavatam bhagavata purana shakti durga gayatri देवी भागवत',
-  },
-  {
-    id: 'advaita-bodha-deepika',
-    title: 'Advaita Bodha Deepika',
-    titleHi: 'अद्वैत बोध दीपिका',
-    subtitle: 'LAMP OF NON-DUAL KNOWLEDGE',
-    cover: advaitaBodhaDeepikaCover,
-    category: 'vedic',
-    keywords: 'advaita bodha deepika vedanta non dual self atman brahman अद्वैत बोध दीपिका',
-  },
-  {
-    id: 'science-of-breath',
-    title: 'Science of Breath',
-    titleHi: 'प्राण और श्वास विज्ञान',
-    subtitle: 'YOGIC PRĀṆĀYĀMA PHILOSOPHY',
-    cover: scienceOfBreathCover,
-    category: 'vedic',
-    keywords: 'science of breath pranayama prana yoga breathing yogi प्राण श्वास',
-  },
-];
+const UPCOMING_BOOKS: UpcomingBookItem[] = [];
 
 const UPCOMING_BOOK_IDS = new Set(UPCOMING_BOOKS.map((b) => b.id));
 
@@ -356,6 +377,7 @@ const BOOK_COVERS: Record<string, any> = {
   'devi-bhagavatam': deviBhagavatamCover,
   'advaita-bodha-deepika': advaitaBodhaDeepikaCover,
   'science-of-breath': scienceOfBreathCover,
+  'devi-mahatmyam': deviMahatmyamCover,
 };
 
 // ── 3D Parallax Book Card ───────────────────────────────────────────────────
@@ -498,8 +520,7 @@ function LibraryPage() {
   const [cursorX, setCursorX] = useState(0);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [renderTimestamp, setRenderTimestamp] = useState(() => Date.now());
-
-  const [isSpotlightSpeaking, setIsSpotlightSpeaking] = useState(false);
+  const [showThoughtShareModal, setShowThoughtShareModal] = useState(false);
 
   const lastTapRef = useRef(0);
   const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -616,17 +637,9 @@ function LibraryPage() {
     });
   }, [language]);
 
-  // Stop spotlight audio on blur/navigation or unmount
-  const spotlightSessionRef = useRef(0);
-
   useFocusEffect(
     useCallback(() => {
       setRenderTimestamp(Date.now());
-      return () => {
-        spotlightSessionRef.current += 1;
-        setIsSpotlightSpeaking(false);
-        gitaSpeechService.stop().catch(() => {});
-      };
     }, [])
   );
 
@@ -636,8 +649,6 @@ function LibraryPage() {
         clearTimeout(cursorTimerRef.current);
         cursorTimerRef.current = null;
       }
-      spotlightSessionRef.current += 1;
-      gitaSpeechService.stop().catch(() => {});
     };
   }, []);
 
@@ -729,46 +740,6 @@ function LibraryPage() {
   );
 
   const activeVerse = useMemo(() => getThoughtOfTheDay(), []);
-
-  const handleToggleSpotlightAudio = useCallback(() => {
-    if (isSpotlightSpeaking) {
-      spotlightSessionRef.current += 1;
-      setIsSpotlightSpeaking(false);
-      gitaSpeechService.stop().catch(() => {});
-      return;
-    }
-    const sessionId = ++spotlightSessionRef.current;
-    setIsSpotlightSpeaking(true);
-    gitaSpeechService
-      .speak({
-        text: activeVerse.original,
-        secondaryText: isHindi ? `भावार्थ: ${activeVerse.hindi}` : `Meaning: ${activeVerse.english}`,
-        type: 'sanskrit',
-        rate: 0.85,
-        voiceGender: 'female',
-        onStart: () => {
-          if (spotlightSessionRef.current !== sessionId) return;
-          setIsSpotlightSpeaking(true);
-        },
-        onDone: () => {
-          if (spotlightSessionRef.current !== sessionId) return;
-          setIsSpotlightSpeaking(false);
-        },
-        onStopped: () => {
-          if (spotlightSessionRef.current !== sessionId) return;
-          setIsSpotlightSpeaking(false);
-        },
-        onError: () => {
-          if (spotlightSessionRef.current !== sessionId) return;
-          setIsSpotlightSpeaking(false);
-        },
-      })
-      .catch(() => {
-        if (spotlightSessionRef.current === sessionId) {
-          setIsSpotlightSpeaking(false);
-        }
-      });
-  }, [isSpotlightSpeaking, activeVerse, isHindi]);
 
   // Reset shelf scroll position when filter or search query changes so filtered lists never appear scrolled blank
   useEffect(() => {
@@ -987,15 +958,14 @@ function LibraryPage() {
 
                   <View style={styles.spotlightActions}>
                     <TouchableOpacity
-                      style={[styles.spotlightListenBtn, isSpotlightSpeaking && styles.spotlightListenBtnActive]}
-                      onPress={handleToggleSpotlightAudio}
+                      style={styles.spotlightShareBtn}
+                      onPress={() => setShowThoughtShareModal(true)}
                       activeOpacity={0.85}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={isHindi ? 'आज का विचार साझा करें' : 'Share Thought of the Day'}
                     >
-                      <Ionicons
-                        name={isSpotlightSpeaking ? 'stop' : 'volume-high'}
-                        size={15}
-                        color={isSpotlightSpeaking ? '#FFFFFF' : ORANGE}
-                      />
+                      <Ionicons name="share-social-outline" size={16} color={ORANGE} />
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.spotlightReadBtn}
@@ -1203,6 +1173,13 @@ function LibraryPage() {
           </ScrollView>
         </LinearGradient>
       </SafeAreaView>
+
+      <ThoughtShareModal
+        visible={showThoughtShareModal}
+        onClose={() => setShowThoughtShareModal(false)}
+        thought={activeVerse}
+        isHindi={isHindi}
+      />
     </View>
   );
 }
@@ -1480,7 +1457,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  spotlightListenBtn: {
+  spotlightShareBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
@@ -1489,10 +1466,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 107, 0, 0.25)',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  spotlightListenBtnActive: {
-    backgroundColor: ORANGE,
-    borderColor: ORANGE,
   },
   spotlightReadBtn: {
     flexDirection: 'row',

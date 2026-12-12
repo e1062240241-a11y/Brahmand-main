@@ -1068,15 +1068,12 @@ class FirestoreDB:
             if before_timestamp:
                 before_str = before_timestamp
                 if isinstance(before_timestamp, datetime):
-                    # Convert to UTC naive representation to match created_at format
+                    # Match add_message_to_chat's datetime.now(timezone.utc).isoformat() (+00:00) format
                     if before_timestamp.tzinfo is not None:
-                        # timezone is imported from datetime
-                        dt_utc = before_timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+                        dt_utc = before_timestamp.astimezone(timezone.utc)
                     else:
-                        dt_utc = before_timestamp
+                        dt_utc = before_timestamp.replace(tzinfo=timezone.utc)
                     before_str = dt_utc.isoformat()
-                    if not before_str.endswith('Z'):
-                        before_str += 'Z'
                 else:
                     before_str = str(before_timestamp)
                 

@@ -12537,92 +12537,25 @@ Speak like a wise charioteer (Sarathi) guiding the user out of chaos. Provide cl
             summaries_context = "\n".join([f"- {s}" for s in history_summaries])
             system_prompt = system_prompt + f"\n\nUSER HISTORY & LONG-TERM MEMORY (Summary of past interactions):\n{summaries_context}\nUse this past context to maintain consistency in your relationship and wisdom with the user."
 
-        # Inject grounded Gita RAG context BEFORE calling LLM
-        from services.krishna_rag_service import retrieve_relevant_shlokas_async, build_rag_context
-        from utils.krishna_gita_db import get_gita_solution, replace_gita_references, _extract_recent_shloka_refs
-
-        recent_refs = _extract_recent_shloka_refs(db_messages)
-        rag_shlokas = []
-        if latest_user_msg:
-            try:
-                rag_shlokas = await retrieve_relevant_shlokas_async(
-                    latest_user_msg, top_k=3, exclude_refs=recent_refs
-                )
-                rag_ctx = build_rag_context(rag_shlokas)
-                if rag_ctx:
-                    system_prompt = system_prompt + f"\n\n{rag_ctx}"
-            except Exception as rag_ctx_err:
-                logger.warning("[Krishna-Chat] RAG context build warning: %s", rag_ctx_err)
-
-        # Ensure LLM receives recent history AND the latest user message
-        llm_messages = list(messages) if messages else list(db_messages)
-        if latest_user_msg and (
-            not llm_messages
-            or llm_messages[-1].get("role") != "user"
-            or llm_messages[-1].get("content") != latest_user_msg
-        ):
-            llm_messages.append({"role": "user", "content": latest_user_msg})
-
-        async def _call_groq_primary(messages_list: list, sys_prompt: str, model_name: str = None) -> str:
-            groq_key = os.environ.get("GROQ_API_KEY")
-            if not groq_key:
-                raise ValueError("GROQ_API_KEY not set")
-            if getattr(app.state, "groq_disabled_reason", None):
-                raise RuntimeError(app.state.groq_disabled_reason)
-
-            model_to_use = model_name or os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-
-            from utils.groq_rate_limiter import groq_rate_limiter
-            acquired = await groq_rate_limiter.acquire(estimated_tokens=600, timeout=15.0)
-            if not acquired:
-                raise RuntimeError("Groq Rate Limit capacity exceeded (30 RPM / 30k TPM)")
-
-            formatted_msgs = [{"role": "system", "content": sys_prompt}]
-            for msg in messages_list[-10:]:
-                role = "user" if msg.get("role") == "user" else "assistant"
-                text = msg.get("content", "")
-                if text:
-                    formatted_msgs.append({"role": role, "content": text})
-
-            def _sync_groq_call():
-                import requests
-                headers = {
-                    "Authorization": f"Bearer {groq_key}",
-                    "Content-Type": "application/json"
-                }
-                payload = {
-                    "model": model_to_use,
-                    "messages": formatted_msgs,
-                    "temperature": 0.7,
-                    "max_tokens": 1024
-                }
-                resp = requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=15
-                )
-                if resp.status_code in (401, 402, 403):
-                    app.state.groq_disabled_reason = f"HTTP {resp.status_code}"
-                resp.raise_for_status()
-                res_data = resp.json()
-                return res_data.get("choices", [{}])[0].get("message", {}).get("content", "")
-
-            return await asyncio.to_thread(_sync_groq_call)
+        # Route My Krishna chat through the new hybrid tagged RAG pipeline
+        from services.krishna_rag_service import ask_my_krishna_async
+        from utils.krishna_gita_db import get_gita_solution, replace_gita_references
 
         assistant_reply = None
+        used_legacy_fallback = False
 
-        # Step 1: Primary - Groq API Call with grounded gita/gita RAG context
-        try:
-            logger.info("[Krishna-Chat] Calling primary Groq API...")
-            assistant_reply = await _call_groq_primary(llm_messages, system_prompt)
-            if assistant_reply and len(assistant_reply.strip()) > 0:
-                logger.info("[Krishna-Chat] Primary Groq API responded successfully!")
-        except Exception as groq_err:
-            logger.warning("[Krishna-Chat] Groq API call failed (%s). Using gita/gita grounded response engine...", groq_err)
+        if latest_user_msg:
+            try:
+                logger.info("[Krishna-Chat] Running MyKrishnaRAG pipeline...")
+                assistant_reply = await ask_my_krishna_async(latest_user_msg)
+                if assistant_reply and assistant_reply.strip():
+                    logger.info("[Krishna-Chat] MyKrishnaRAG pipeline responded successfully!")
+            except Exception as rag_err:
+                logger.warning("[Krishna-Chat] MyKrishnaRAG pipeline failed (%s). Using legacy fallback...", rag_err)
 
-        # Step 2: Intelligent gita/gita + persona grounded Krishna response (when LLM unavailable)
+        # Fallback to local gita/gita solution engine if pipeline is unavailable
         if not assistant_reply:
+            used_legacy_fallback = True
             try:
                 sol = get_gita_solution(
                     latest_user_msg,
@@ -12634,12 +12567,10 @@ Speak like a wise charioteer (Sarathi) guiding the user out of chaos. Provide cl
                 logger.error("[Krishna-Chat] Gita solution fallback failed: %s", fallback_err)
                 assistant_reply = "Hey mere bhakta! Main tumhari baat sun raha hoon. Main hoon na! Jai Shri Krishna! 🙏"
 
-        # Apply regex shloka replacement for any dynamic shloka references
-        assistant_reply = replace_gita_references(assistant_reply)
-
-        # PONYTAIL FIX: Sanitize response before saving to Firestore or returning to client
-        if assistant_reply:
-            assistant_reply = sanitize_krishna_response(assistant_reply)
+        if used_legacy_fallback:
+            assistant_reply = replace_gita_references(assistant_reply)
+            if assistant_reply:
+                assistant_reply = sanitize_krishna_response(assistant_reply)
 
         # Save to Firebase Firestore
         try:

@@ -62,6 +62,7 @@ import { database } from '../../src/database';
 const { width } = Dimensions.get('window');
 const CONVERSATIONS_CACHE_KEY = 'conversations_cache';
 const COMMUNITIES_CACHE_KEY = 'communities_cache';
+const COMMUNITY_REQUESTS_CACHE_KEY = 'community_requests_cache';
 const USER_GROUPS_CACHE_KEY = 'user_groups_discover_cache';
 const USER_GROUPS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
@@ -299,7 +300,12 @@ function MessagesScreen({
   }, [searchQuery, activeTopTab]);
 
   const communities = useMemo(() => {
-    const source = Platform.OS === 'web' ? apiCommunities : observedCommunities;
+    const source =
+      Platform.OS === 'web'
+        ? apiCommunities
+        : observedCommunities.length > 0
+        ? observedCommunities
+        : apiCommunities;
     return source.filter((c: any) => c.type !== 'user_group');
   }, [observedCommunities, apiCommunities]);
 
@@ -1025,6 +1031,12 @@ function MessagesScreen({
         // Trigger background sync for WatermelonDB
         SyncManager.requestSync();
 
+        // Start discoverCommunities in parallel so it never blocks My Community or Active Requests
+        const discoverPromise = discoverCommunities().catch((err) => {
+          console.warn('discoverCommunities err', err);
+          return null;
+        });
+
         const [communityRes, requestRes, myPendingRes] = await Promise.all([
           getCommunities().catch((err) => { console.warn('getCommunities err', err); return { data: [] }; }),
           getCommunityRequests({ status: 'active', limit: 10 }).catch((err) => { console.warn('getCommunityRequests err', err); return { data: [] }; }),
@@ -1036,9 +1048,15 @@ function MessagesScreen({
         }
 
         const allComms = communityRes.data || [];
+        const activeReqs = requestRes.data || [];
 
+        // Update UI immediately for My Community & Active Requests on both web and native
+        setApiCommunities(allComms);
+        setRequests(activeReqs);
+        setLoading(false);
+        AsyncStorage.setItem(COMMUNITIES_CACHE_KEY, JSON.stringify({ data: allComms, timestamp: Date.now() })).catch(() => { });
+        AsyncStorage.setItem(COMMUNITY_REQUESTS_CACHE_KEY, JSON.stringify({ data: activeReqs, timestamp: Date.now() })).catch(() => { });
         if (Platform.OS === 'web') {
-          setApiCommunities(allComms);
           AsyncStorage.setItem('web_communities_cache', JSON.stringify(allComms)).catch(() => { });
         }
 
@@ -1085,25 +1103,22 @@ function MessagesScreen({
           });
         }
 
-        // Fetch ALL user_group communities — load from cache first, then refresh
-        try {
-          const pendingGroups = (myPendingRes.data || []).map((req: any) => ({
-            ...req,
-            type: req.type || 'local',
-            is_pending: true,
-            member_count: req.member_ids?.length || 1,
-          }));
+        // Resolve user_group communities without blocking My Community or Active Requests
+        const pendingGroups = (myPendingRes.data || []).map((req: any) => ({
+          ...req,
+          type: req.type || 'local',
+          is_pending: true,
+          member_count: req.member_ids?.length || 1,
+        }));
+        const myUserGroups = allComms.filter((item: Community) => item.type === 'user_group' || item.type === 'local');
 
-          // Fetch fresh from discover endpoint EVERY TIME for now to avoid stale cache issues
-          const discoverRes = await discoverCommunities();
-          const allDiscovered = discoverRes.data || [];
+        try {
+          const discoverRes = await discoverPromise;
+          const allDiscovered = discoverRes?.data || [];
           const allUserGroups = allDiscovered.filter(
             (item: Community) => item.type === 'user_group' || item.type === 'local'
           );
-          // Also include any user_group the current user is a member of (from getCommunities)
-          const myUserGroups = allComms.filter((item: Community) => item.type === 'user_group' || item.type === 'local');
 
-          // Merge and deduplicate by id, prioritize pending ones for the current user
           const merged = [...pendingGroups, ...allUserGroups, ...myUserGroups];
           const unique = merged.filter((v, i, a) => a.findIndex(t => t.id === v.id) === i);
 
@@ -1112,24 +1127,13 @@ function MessagesScreen({
           }
 
           setUserGroups(unique);
-          // Persist to cache
-          await AsyncStorage.setItem(USER_GROUPS_CACHE_KEY, JSON.stringify({ data: unique, timestamp: Date.now() }));
+          AsyncStorage.setItem(USER_GROUPS_CACHE_KEY, JSON.stringify({ data: unique, timestamp: Date.now() })).catch(() => { });
         } catch (e) {
           if (__DEV__) console.log('[DEBUG] error in userGroups logic:', e);
-          // Fallback if discover fails
-          const myUserGroups = allComms.filter((item: Community) => item.type === 'user_group' || item.type === 'local');
-          const pendingGroups = (myPendingRes.data || []).map((req: any) => ({
-            ...req,
-            type: req.type || 'local',
-            is_pending: true,
-            member_count: req.member_ids?.length || 1,
-          }));
           const merged = [...pendingGroups, ...myUserGroups];
           const unique = merged.filter((v, i, a) => a.findIndex(t => t.id === v.id) === i);
           setUserGroups(unique);
         }
-
-        setRequests(requestRes.data || []);
       } else {
         setLoading((prev) => {
           if (circles.length > 0 || conversations.length > 0) return false;
@@ -1261,19 +1265,44 @@ function MessagesScreen({
   useEffect(() => {
     getAllMutedConversations().then(setMutedConversations);
 
-    // Load cached user groups on initial mount to display immediately
+    // Load cached communities, user groups, and requests on initial mount to display immediately
     const loadCachedUserGroups = async () => {
       try {
-        const cached = await AsyncStorage.getItem(USER_GROUPS_CACHE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
+        const [groupsCached, commsCached, reqsCached] = await Promise.all([
+          AsyncStorage.getItem(USER_GROUPS_CACHE_KEY),
+          AsyncStorage.getItem(COMMUNITIES_CACHE_KEY),
+          AsyncStorage.getItem(COMMUNITY_REQUESTS_CACHE_KEY),
+        ]);
+        let hasCached = false;
+        if (groupsCached) {
+          const parsed = JSON.parse(groupsCached);
           const data = Array.isArray(parsed) ? parsed : parsed?.data;
           if (Array.isArray(data) && data.length > 0) {
             setUserGroups(data);
+            hasCached = true;
           }
         }
+        if (commsCached) {
+          const parsed = JSON.parse(commsCached);
+          const data = Array.isArray(parsed) ? parsed : parsed?.data;
+          if (Array.isArray(data) && data.length > 0) {
+            setApiCommunities(data);
+            hasCached = true;
+          }
+        }
+        if (reqsCached) {
+          const parsed = JSON.parse(reqsCached);
+          const data = Array.isArray(parsed) ? parsed : parsed?.data;
+          if (Array.isArray(data) && data.length > 0) {
+            setRequests(data);
+            hasCached = true;
+          }
+        }
+        if (hasCached) {
+          setLoading(false);
+        }
       } catch (err) {
-        console.warn('Failed to load cached user groups:', err);
+        console.warn('Failed to load cached community data:', err);
       }
 
       try {

@@ -206,10 +206,15 @@ export function useCommunityData(
         targetFetchCommId = countryCommunityId;
       }
 
+      let msgFetchSucceeded = true;
       const promises: Promise<any>[] = [
         getCommunityRequests({ community_id: targetFetchCommId }).catch(() => ({ data: [] })),
         getEvents().catch(() => ({ data: [] })),
-        getCommunityMessages(targetFetchCommId, currentSubgroup, 15).catch(() => ({ data: [] })),
+        getCommunityMessages(targetFetchCommId, currentSubgroup, 30).catch((err) => {
+          console.warn('[Community] getCommunityMessages failed, preserving cached posts:', err?.message || err);
+          msgFetchSucceeded = false;
+          return { data: null };
+        }),
         getFestivalList().catch(() => ({ data: [] })),
       ];
 
@@ -340,14 +345,16 @@ export function useCommunityData(
             }
           }
 
-          const isLocal =
+          const isKnownPost =
             pIdStr.startsWith('post-') ||
             p.isUniversal ||
             iosUserCreatedPostIds.has(pIdStr) ||
             (p.sender_id && currentUserIdStr && String(p.sender_id) === currentUserIdStr) ||
-            (p.user_id && currentUserIdStr && String(p.user_id) === currentUserIdStr);
+            (p.user_id && currentUserIdStr && String(p.user_id) === currentUserIdStr) ||
+            !msgFetchSucceeded ||
+            Boolean(p.isCommunityMsg);
 
-          return isLocal;
+          return isKnownPost;
         });
 
         const seenIds = new Set<string>();
@@ -399,19 +406,13 @@ export function useCommunityData(
           }
 
           const localPosts = prev.filter((p: any) => {
-            const isDeleted = deletedIds.has(String(p.id));
+            const pIdStr = String(p.id);
+            const isDeleted = deletedIds.has(pIdStr);
             if (isDeleted) return false;
 
-            const isLocal =
-              String(p.id).startsWith('post-') ||
-              p.isUniversal ||
-              (p.sender_id && user?.id && String(p.sender_id) === String(user?.id)) ||
-              (p.user_id && user?.id && String(p.user_id) === String(user?.id));
+            if (serverIds.has(p.id) || serverIds.has(pIdStr)) return false;
 
-            if (!isLocal) return false;
-            if (serverIds.has(p.id)) return false;
-
-            if (String(p.id).startsWith('post-')) {
+            if (pIdStr.startsWith('post-')) {
               const content = (p.content || '').trim();
               if (content) {
                 const sigSender = `${content}|sender:${currentUserIdStr}`;
@@ -427,7 +428,15 @@ export function useCommunityData(
               }
             }
 
-            return true;
+            const isKnownPost =
+              pIdStr.startsWith('post-') ||
+              p.isUniversal ||
+              (p.sender_id && user?.id && String(p.sender_id) === String(user?.id)) ||
+              (p.user_id && user?.id && String(p.user_id) === String(user?.id)) ||
+              !msgFetchSucceeded ||
+              Boolean(p.isCommunityMsg);
+
+            return isKnownPost;
           });
           const seenIds = new Set<string>();
           for (const p of localPosts) seenIds.add(p.id);
@@ -490,8 +499,16 @@ export function useCommunityData(
         beforeTimestamp = new Date().toISOString();
       }
 
-      const msgResponse = await getCommunityMessages(id as string, currentSubgroup, 25, beforeTimestamp);
-      const newMsgs = (msgResponse.data || []).map((msg: any) => ({
+      let targetFetchCommId = id as string;
+      if (currentSubgroup === 'state' && stateCommunityIdRef.current) {
+        targetFetchCommId = stateCommunityIdRef.current;
+      } else if (currentSubgroup === 'national' && countryCommunityIdRef.current) {
+        targetFetchCommId = countryCommunityIdRef.current;
+      }
+
+      const msgResponse = await getCommunityMessages(targetFetchCommId, currentSubgroup, 25, beforeTimestamp);
+      const rawNewMsgs = msgResponse?.data?.messages || (Array.isArray(msgResponse?.data) ? msgResponse.data : []);
+      const newMsgs = rawNewMsgs.map((msg: any) => ({
         id: msg.id || Math.random().toString(),
         user: {
           name: msg.sender_name || 'Anonymous',
@@ -521,8 +538,17 @@ export function useCommunityData(
 
       if (newMsgs.length > 0) {
         setCommunityPosts((prev) => {
-          const updatedPosts = [...prev, ...newMsgs];
           const currentCache = useChatStore.getState().communityScreenCaches[cacheKey];
+          const deletedIds = new Set<string>(currentCache?.deletedPostIds || []);
+          const existingIds = new Set(prev.map((p: any) => String(p.id)));
+          const dedupedNew = newMsgs.filter(
+            (m: any) => !existingIds.has(String(m.id)) && !deletedIds.has(String(m.id))
+          );
+          if (dedupedNew.length === 0) {
+            setHasMorePosts(false);
+            return prev;
+          }
+          const updatedPosts = [...prev, ...dedupedNew];
           if (currentCache) {
             useChatStore.getState().setCommunityScreenCache(cacheKey, {
               ...currentCache,

@@ -336,76 +336,17 @@ export async function setBadgeCount(count: number) {
   await Notifications.setBadgeCountAsync(count);
 }
 
+/**
+ * Unified Library & Thought of the Day reminder.
+ * Delegates to the single daily scripture/library notification schedule so there is only one reminder system.
+ */
 export async function scheduleLibraryReadingNotification(
-  unfinishedBookName?: string,
-  triggerSeconds?: number,
+  _unfinishedBookName?: string,
+  _triggerSeconds?: number,
   force: boolean = false
 ) {
-  if (Platform.OS === 'web') return null;
-  const Notifications = await getNotificationsModule();
-  if (!Notifications) return null;
-
-  const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
-  if (!force) {
-    try {
-      const lastSentStr = await AsyncStorage.getItem('LAST_LIBRARY_REMINDER_TIMESTAMP');
-      if (lastSentStr) {
-        const lastSentTime = parseInt(lastSentStr, 10);
-        if (Date.now() - lastSentTime < FOUR_DAYS_MS) {
-          console.log('[Push] Library reading notification skipped: max 1 per 4 days allowed');
-          return null;
-        }
-      }
-    } catch (e) {
-      console.warn('[Push] Error checking last library reminder timestamp:', e);
-    }
-  }
-
-  const storedLang = await AsyncStorage.getItem('app_language').catch(() => null);
-  const activeLang = useLanguageStore.getState().language || (storedLang === 'hi' ? 'hi' : 'en');
-  const isHindi = activeLang === 'hi';
-  const thought = getThoughtOfTheDay();
-
-  const cleanBookName = unfinishedBookName?.trim();
-  const title = cleanBookName
-    ? (isHindi ? `🔖 ${cleanBookName} का पठन जारी रखें` : '🔖 Pick up your reading session')
-    : (isHindi ? `✨ आज का पावन विचार · ${thought.bookTitleHi}` : `✨ Thought of the Day · ${thought.bookTitleEn}`);
-  const body = cleanBookName
-    ? (isHindi
-        ? `"${cleanBookName}" पुस्तकालय में आपकी प्रतीक्षा में है। आज का विचार: "${thought.hindi}"`
-        : `"${cleanBookName}" is waiting in your library. Thought of the Day: "${thought.english}"`)
-    : (isHindi
-        ? `“${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
-        : `“${thought.english}” — ${thought.refEn}`);
-
-  const delay = triggerSeconds && triggerSeconds > 0 ? triggerSeconds : 1;
-
-  try {
-    const notifId = await Notifications.scheduleNotificationAsync({
-      content: {
-        title,
-        body,
-        data: {
-          type: 'library_reminder',
-          bookName: unfinishedBookName || '',
-          route: cleanBookName ? '/library' : thought.route,
-        },
-        sound: __DEV__ ? true : (Platform.OS === 'ios' ? 'bell_ios.caf' : 'bell'),
-      },
-      trigger: {
-        seconds: delay,
-        channelId: 'default_v4',
-        type: 'timeInterval',
-      } as any,
-    });
-
-    await AsyncStorage.setItem('LAST_LIBRARY_REMINDER_TIMESTAMP', Date.now().toString()).catch(() => {});
-    console.log(`[Push] Library reading notification scheduled in ${delay}s (id: ${notifId})`);
-    return notifId;
-  } catch (e) {
-    console.warn('[Push] Failed to schedule library reading notification:', e);
-    return null;
-  }
+  const res = await scheduleDailyScriptureNotifications(undefined, force);
+  return res.morningNotifId || res.nightNotifId || null;
 }
 
 function buildThoughtNotificationContent(
