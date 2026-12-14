@@ -1,0 +1,69 @@
+const fs = require('fs');
+const path = require('path');
+
+const distIndexPath = path.resolve(__dirname, '..', 'dist', 'index.html');
+
+if (!fs.existsSync(distIndexPath)) {
+  console.error('dist/index.html not found. Run `npx expo export --platform web` first.');
+  process.exit(1);
+}
+
+const SEO_TITLE = 'Brahmand: Bhagavad Gita, Jaap Counter, Kundli &amp; Sanatan Community App';
+const SEO_TITLE_PLAIN = 'Brahmand: Bhagavad Gita, Jaap Counter, Kundli & Sanatan Community App';
+const SEO_DESC =
+  'Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand.';
+const SEO_KEYWORDS =
+  'Brahmand, Sanatan Lok, Bhagavad Gita app, Jaap counter, Live Jaap, Kundli app, Daily Panchang, Vedic library, Ramcharitmanas, Hindu community app, Live temple darshan';
+const SEO_IMAGE = 'https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png';
+const SEO_URL = 'https://brahmand.app/';
+
+const SEO_HEAD_TAGS = `
+    <meta name="description" content="${SEO_DESC}" />
+    <meta name="keywords" content="${SEO_KEYWORDS}" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="${SEO_URL}" />
+    <meta property="og:title" content="${SEO_TITLE_PLAIN}" />
+    <meta property="og:site_name" content="Brahmand" />
+    <meta property="og:url" content="${SEO_URL}" />
+    <meta property="og:description" content="${SEO_DESC}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="${SEO_IMAGE}" />
+    <meta property="og:image:secure_url" content="${SEO_IMAGE}" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${SEO_TITLE_PLAIN}" />
+    <meta name="twitter:description" content="${SEO_DESC}" />
+    <meta name="twitter:image" content="${SEO_IMAGE}" />
+    <link rel="apple-touch-icon" href="${SEO_IMAGE}" />
+    <script type="application/ld+json">
+      ${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: 'Brahmand',
+        alternateName: 'Sanatan Lok',
+        applicationCategory: 'LifestyleApplication',
+        operatingSystem: 'Android, iOS, Web',
+        url: SEO_URL,
+        image: SEO_IMAGE,
+        description: SEO_DESC,
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'INR',
+        },
+      })}
+    </script>`;
+
+let html = fs.readFileSync(distIndexPath, 'utf8');
+
+// Replace the default <title>Brahmand</title> with keyword-rich title
+html = html.replace(/<title>.*?<\/title>/i, `<title>${SEO_TITLE}</title>`);
+
+// Avoid duplicating SEO tags if run multiple times
+if (!html.includes('property="og:title"')) {
+  html = html.replace('</title>', `</title>${SEO_HEAD_TAGS}`);
+}
+
+fs.writeFileSync(distIndexPath, html, 'utf8');
+console.log('Injected SEO & Open Graph tags into dist/index.html');
