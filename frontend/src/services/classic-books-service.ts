@@ -6,7 +6,9 @@ export type ClassicBookId =
   | 'devi-bhagavatam'
   | 'advaita-bodha-deepika'
   | 'science-of-breath'
-  | 'devi-mahatmyam';
+  | 'devi-mahatmyam'
+  | 'shrimad-bhagavat-mahapuran'
+  | 'shiva-purana';
 
 export interface ClassicSection {
   number: string;
@@ -123,6 +125,28 @@ export const CLASSIC_BOOKS_META: Record<ClassicBookId, ClassicBookMeta> = {
     totalChapters: 13,
     accentColor: '#9E1B32',
     keywords: 'devi mahatmyam durga saptashati chandi path markandeya shakti दुर्गा सप्तशती देवी माहात्म्यम्',
+  },
+  'shrimad-bhagavat-mahapuran': {
+    id: 'shrimad-bhagavat-mahapuran',
+    title: 'Shrimad Bhagavat Mahapuran',
+    titleHi: 'श्रीमद्भागवत महापुराण',
+    subtitle: '12 SKANDHAS · SHRI KRISHNA LEELA',
+    author: 'Maharishi Vedavyasa',
+    chapterLabel: 'Skandha',
+    totalChapters: 12,
+    accentColor: '#4338CA',
+    keywords: 'shrimad bhagavat mahapuran bhagwat krishna shukadeva skandha श्रीमद्भागवत महापुराण भागवत',
+  },
+  'shiva-purana': {
+    id: 'shiva-purana',
+    title: 'Shiva Purana',
+    titleHi: 'शिव पुराण',
+    subtitle: '7 SAMHITAS · GLORY OF LORD SHIVA',
+    author: 'Maharishi Vedavyasa',
+    chapterLabel: 'Samhita',
+    totalChapters: 7,
+    accentColor: '#475569',
+    keywords: 'shiva purana shiv mahadev jyotirlinga rudra om namah shivaya शिव पुराण महादेव',
   },
 };
 

@@ -8,20 +8,58 @@ export default function Root({ children }: PropsWithChildren) {
     <html lang="en" style={{ height: "100%" }}>
       <head>
         <meta charSet="utf-8" />
-        <title>Brahmand</title>
-        <meta name="description" content="Brahmand - Connect with your local spiritual community, find temples, jaap rooms, and emergency services." />
-        <meta property="og:title" content="Brahmand" />
+        <title>Brahmand: Bhagavad Gita, Jaap Counter, Kundli &amp; Sanatan Community App</title>
+        <meta
+          name="description"
+          content="Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand."
+        />
+        <meta
+          name="keywords"
+          content="Brahmand, Sanatan Lok, Bhagavad Gita app, Jaap counter, Live Jaap, Kundli app, Daily Panchang, Vedic library, Ramcharitmanas, Hindu community app, Live temple darshan"
+        />
+        <meta name="robots" content="index, follow" />
+        <link rel="canonical" href="https://brahmand.app/" />
+        <meta property="og:title" content="Brahmand: Bhagavad Gita, Jaap Counter, Kundli & Sanatan Community App" />
         <meta property="og:site_name" content="Brahmand" />
-        <meta property="og:description" content="Connect with your local spiritual community, find temples, jaap rooms, and emergency services." />
+        <meta property="og:url" content="https://brahmand.app/" />
+        <meta
+          property="og:description"
+          content="Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand."
+        />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
         <meta property="og:image:secure_url" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
         <meta property="og:image:width" content="512" />
         <meta property="og:image:height" content="512" />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="Brahmand" />
-        <meta name="twitter:description" content="Connect with your local spiritual community, find temples, jaap rooms, and emergency services." />
+        <meta name="twitter:title" content="Brahmand: Bhagavad Gita, Jaap Counter, Kundli & Sanatan Community App" />
+        <meta
+          name="twitter:description"
+          content="Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand."
+        />
         <meta name="twitter:image" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "SoftwareApplication",
+              name: "Brahmand",
+              alternateName: "Sanatan Lok",
+              applicationCategory: "LifestyleApplication",
+              operatingSystem: "Android, iOS, Web",
+              url: "https://brahmand.app/",
+              image: "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png",
+              description:
+                "Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand.",
+              offers: {
+                "@type": "Offer",
+                price: "0",
+                priceCurrency: "INR",
+              },
+            }),
+          }}
+        />
         <link rel="icon" href="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
         <link rel="apple-touch-icon" href="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />

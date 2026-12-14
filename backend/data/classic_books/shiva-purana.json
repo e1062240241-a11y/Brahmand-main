@@ -1,0 +1,172 @@
+{
+  "id": "shiva-purana",
+  "title": "Shiva Purana",
+  "title_hi": "शिव पुराण",
+  "subtitle": "7 Samhitas · Glory & Philosophy of Lord Shiva",
+  "author": "Maharishi Vedavyasa · Narrated by Suta Ji",
+  "language": "Hindi",
+  "chapter_label": "Samhita",
+  "chapters": [
+    {
+      "chapter": 1,
+      "title": "विद्येश्वर संहिता · शिवलिंग महिमा एवं पञ्चाक्षर मन्त्र",
+      "subtitle": "Samhita 1 · Vidyeshvara Samhita — Lingodbhava & Om Namah Shivaya",
+      "sections": [
+        {
+          "number": "1.1.1",
+          "heading": "मङ्गलाचरण — आदिदेव शिव की वन्दना",
+          "sanskrit": "आदिमध्यान्तरहितं सर्वज्ञं सर्वकारणम्।\nनिर्विकारं परं ब्रह्म शिवं वन्दे महेश्वरम्॥",
+          "hindi": "जो आदि, मध्य और अन्त से रहित हैं, जो सर्वज्ञ तथा सम्पूर्ण जगत के कारण हैं, और जो निर्विकार परब्रह्म हैं—उन देवाधिदेव भगवान महेश्वर शिव की हम वन्दना करते हैं।",
+          "text": "We bow in reverence to Lord Maheshvara Shiva, the Supreme Brahman free from all modifications, who is without beginning, middle, or end, all-knowing, and the cause of the entire universe."
+        },
+        {
+          "number": "1.9.15",
+          "heading": "ज्योतिर्लिंग प्राकट्य एवं शिवपूजन",
+          "sanskrit": "लिङ्गवेद्यां महादेवो नित्यो वसति शङ्करः।\nसकृत्पूजनमात्रेण सर्वपापैः प्रमुच्यते॥",
+          "hindi": "भगवान सदाशिव ने ब्रह्मा और विष्णु को दर्शन देकर कहा—इस अनन्त ज्योतिर्लिंग के रूप में मैं सदैव विराजमान हूँ। श्रद्धापूर्वक एक बार भी शिवलिंग का पूजन और अभिषेक करने से मनुष्य समस्त पापों से मुक्त होकर शिवकृपा प्राप्त करता है।",
+          "text": "Revealing the infinite pillar of light to Brahma and Vishnu, Lord Shiva declared: I dwell eternally within the sacred Shiva Linga; whoever worships with pure devotion is freed from all sins and attains supreme grace."
+        },
+        {
+          "number": "1.17.8",
+          "heading": "पञ्चाक्षर मन्त्र — ॐ नमः शिवाय",
+          "sanskrit": "पञ्चाक्षरो महामन्त्रः सर्वपापप्रणाशनः।\nनमः शिवायेति जपन्मुच्यते भवबन्धनात्॥",
+          "hindi": "‘ॐ नमः शिवाय’ यह पञ्चाक्षर महामन्त्र समस्त वेदों का सार और सभी पापों का नाश करने वाला है। जो साधक पवित्र भाव से इस मन्त्र का जप करता है, वह संसार के समस्त बन्धनों से मुक्त हो जाता है।",
+          "text": "The five-syllable mantra 'Om Namah Shivaya' is the essence of all the Vedas and the destroyer of all impurities. One who chants it with a pure heart is liberated from worldly bondage."
+        }
+      ]
+    },
+    {
+      "chapter": 2,
+      "title": "रुद्र संहिता · सती, पार्वती, शिव विवाह एवं गणेश-कार्तिकेय चरित्र",
+      "subtitle": "Samhita 2 · Rudra Samhita — Creation, Sati, Parvati Tapasya & Shiv Vivah",
+      "sections": [
+        {
+          "number": "2.1.12",
+          "heading": "सती-दक्ष प्रसंग एवं आदिशक्ति का आविर्भाव",
+          "sanskrit": "शिवशक्तिसमायोगाज्जगदेतच्चराचरम्।\nअनादिनिधनं नित्यं प्रवर्तते महेश्वरात्॥",
+          "hindi": "शिव और शक्ति के अभिन्न संयोग से ही यह सम्पूर्ण चराचर जगत संचालित होता है। देवाधिदेव महादेव और माता जगदम्बा परस्पर एक ही परम तत्त्व के दो स्वरूप हैं।",
+          "text": "Through the inseparable union of Shiva and Shakti, this entire moving and unmoving universe functions; Mahadeva and the Divine Mother are two expressions of the one Supreme Reality."
+        },
+        {
+          "number": "2.3.22",
+          "heading": "माता पार्वती की कठोर तपस्या और शिव विवाह",
+          "sanskrit": "तपसा लभ्यते शम्भुः श्रद्धया भक्तिपूर्वकम्।\nपार्वत्यास्तपसा प्रीतो भगवान् भूतभावनः॥",
+          "hindi": "हिमाचल पुत्री माता पार्वती ने सहस्रों वर्षों तक कठोर तपस्या करके यह सिद्ध किया कि श्रद्धा, धैर्य और अनन्य भक्ति से ही भगवान आशुतोष को प्राप्त किया जा सकता है। उनकी तपस्या से प्रसन्न होकर भगवान शिव ने उनसे विवाह स्वीकार किया।",
+          "text": "Through steadfast austerity in the Himalayas, Goddess Parvati demonstrated that Lord Ashutosha is attained only through unwavering faith, patience, and pure devotion. Pleased by her penance, Lord Shiva accepted her hand in marriage."
+        },
+        {
+          "number": "2.4.14",
+          "heading": "कार्तिकेय एवं श्रीगणेश जी की महिमा",
+          "sanskrit": "प्रथमं पूज्यते लोके विघ्नराजो विनायकः।\nतत्प्रसादेन सिध्यन्ति सर्वकार्याणि देहिनाम्॥",
+          "hindi": "भगवान शिव के वरदान से देवसेनापति कार्तिकेय ने तारकासुर का संहार किया और माता-पिता की परिक्रमा करने वाले प्रथम पूज्य श्रीगणेश जी समस्त विघ्नों के हर्ता तथा सिद्धिदाता हुए।",
+          "text": "By Lord Shiva's blessing, Kartikeya vanquished Tarakasura, while Lord Ganesha—who honored his parents as the entire universe—became the foremost worshiped remover of all obstacles."
+        }
+      ]
+    },
+    {
+      "chapter": 3,
+      "title": "शतरुद्र संहिता · भगवान शिव के दिव्य अवतार",
+      "subtitle": "Samhita 3 · Shatarudra Samhita — Shiva's Manifestations & Hanuman Avatara",
+      "sections": [
+        {
+          "number": "3.1.4",
+          "heading": "अष्टमूर्ति शिव एवं रुद्रावतार",
+          "sanskrit": "पृथिव्यापस्तथा तेजो वायुराकाशमेव च।\nसूर्याचन्द्रमसौ होता मूर्तयोऽष्टौ शिवस्य तु॥",
+          "hindi": "पृथ्वी, जल, अग्नि, वायु, आकाश, सूर्य, चन्द्रमा और यजमान (आत्मा)—ये आठ रूप भगवान शिव की अष्टमूर्ति कहलाते हैं। इन्हीं के द्वारा महादेव सम्पूर्ण विश्व का पालन और संहार करते हैं।",
+          "text": "Earth, water, fire, air, ether, the sun, the moon, and the conscious soul—these are the eight cosmic forms (Ashtamurti) of Lord Shiva through which He sustains the universe."
+        },
+        {
+          "number": "3.20.11",
+          "heading": "हनुमदवतार एवं भैरव रूप",
+          "sanskrit": "रामकाज करिबे को आतुर रुद्रावतार महाबली।",
+          "hindi": "भक्तों की रक्षा और धर्म की स्थापना के लिए भगवान शिव ने एकादश रुद्र, कालभैरव तथा श्रीरामभक्त महावीर हनुमान के रूप में अवतार लेकर संसार का कल्याण किया।",
+          "text": "To protect devotees and uphold dharma, Lord Shiva manifested as the Eleven Rudras, Kalabhairava, and the mighty Hanuman, devoted servant of Lord Shri Rama."
+        }
+      ]
+    },
+    {
+      "chapter": 4,
+      "title": "कोटिरुद्र संहिता · द्वादश ज्योतिर्लिंग एवं महामृत्युञ्जय मन्त्र",
+      "subtitle": "Samhita 4 · Kotirudra Samhita — 12 Jyotirlingas & Mahamrityunjaya",
+      "sections": [
+        {
+          "number": "4.1.21",
+          "heading": "द्वादश ज्योतिर्लिंग स्मरण",
+          "sanskrit": "सौराष्ट्रे सोमनाथं च श्रीशैले मल्लिकार्जुनम्।\nउज्जयिन्यां महाकालमोङ्कारममलेश्वरम्॥\nपरल्यां वैद्यनाथं च डाकिन्यां भीमशङ्करम्।\nसेतुबन्धे तु रामेशं नागेशं दारुकावने॥\nवाराणस्यां तु विश्वेशं त्र्यम्बकं गौतमीतटे।\nहिमालये तु केदारं घृष्णेशं च शिवालये॥",
+          "hindi": "सोमनाथ, मल्लिकार्जुन, महाकालेश्वर, ओंकारेश्वर, केदारनाथ, भीमाशंकर, काशी विश्वनाथ, त्र्यम्बकेश्वर, वैद्यनाथ, नागेश्वर, रामेश्वरम और घृष्णेश्वर—इन द्वादश ज्योतिर्लिंगों का प्रातः-सायं स्मरण करने से सात जन्मों के पाप नष्ट हो जाते हैं।",
+          "text": "Somnath, Mallikarjuna, Mahakaleshwar, Omkareshwar, Kedarnath, Bhimashankar, Vishwanath, Tryambakeshwar, Vaidyanath, Nageshwar, Rameshwaram, and Grishneshwar—remembering these twelve sacred Jyotirlingas morning and evening purifies the soul."
+        },
+        {
+          "number": "4.35.9",
+          "heading": "प्रदोष व्रत एवं महाशिवरात्रि महिमा",
+          "sanskrit": "शिवरात्रिव्रतं पुण्यं सर्वपापहरं परम्।\nजागरणेन भक्त्या च लभते शाश्वतं पदम्॥",
+          "hindi": "फाल्गुन कृष्ण चतुर्दशी की महाशिवरात्रि में उपवास, रात्रि जागरण और बिल्वपत्र-जलाभिषेक द्वारा भगवान आशुतोष की पूजा करने से मनुष्य को अभय और परम शान्ति की प्राप्ति होती है।",
+          "text": "Observing the sacred vigil and offering bilva leaves and pure water on Mahashivaratri grants fearlessness, inner peace, and Lord Shiva's eternal grace."
+        }
+      ]
+    },
+    {
+      "chapter": 5,
+      "title": "उमा संहिता · कर्मफल, दान एवं शिवलोक की प्राप्ति",
+      "subtitle": "Samhita 5 · Uma Samhita — Dharma, Charity & Liberation",
+      "sections": [
+        {
+          "number": "5.11.7",
+          "heading": "सदाचार और सत्य का महत्त्व",
+          "sanskrit": "सत्यं शौचं दया दानं सर्वभूतेषु सौहृदम्।\nएतत्परमधर्मस्य लक्षणं शिवभाषितम्॥",
+          "hindi": "सत्य भाषण, मन-वचन-कर्म की पवित्रता, प्राणिमात्र पर दया, निःस्वार्थ दान और सभी जीवों के प्रति मैत्री भाव—यही भगवान शिव द्वारा बताया गया परम धर्म का लक्षण है।",
+          "text": "Truthfulness, purity of heart, compassion toward all creatures, selfless charity, and universal goodwill—these are declared by Lord Shiva to be the true marks of supreme dharma."
+        },
+        {
+          "number": "5.46.15",
+          "heading": "भक्ति द्वारा मृत्यु पर विजय",
+          "sanskrit": "भक्त्या तुष्यति देवेशो न वित्तेन न विद्यया।",
+          "hindi": "देवाधिदेव महादेव धन, वैभव या आडम्बर से नहीं, केवल शुद्ध भाव और प्रेममयी भक्ति से ही प्रसन्न होते हैं। वे तो आशुतोष हैं—जरा सी सच्ची पुकार पर ही भक्त का कल्याण कर देते हैं।",
+          "text": "The Lord of Lords is pleased not by wealth or outward show, but solely by pure, loving devotion. Being Ashutosha—easily pleased—He blesses the sincere devotee at once."
+        }
+      ]
+    },
+    {
+      "chapter": 6,
+      "title": "कैलास संहिता · प्रणव (ॐ) उपासना एवं संन्यास योग",
+      "subtitle": "Samhita 6 · Kailasa Samhita — Meditation on Pranava (Om) & Advaita",
+      "sections": [
+        {
+          "number": "6.3.18",
+          "heading": "प्रणव ॐकार का रहस्य",
+          "sanskrit": "ओमित्येकाक्षरं ब्रह्म शिवरूपं सनातनम्।\nअकारो ब्रह्मा प्रोक्त उकारो विष्णुरुच्यते।\nमकारस्तु शिवः साक्षात्प्रणवे संप्रतिष्ठितः॥",
+          "hindi": "‘ॐ’ यह एकाक्षर प्रणव साक्षात् सनातन परब्रह्म शिव का स्वरूप है। इसमें ‘अ’ ब्रह्मा, ‘उ’ विष्णु और ‘म’ साक्षात् शिव के प्रतीक हैं—तीनों मिलकर एक ही परम सत्य की घोषणा करते हैं।",
+          "text": "The single syllable 'Om' (Pranava) is the eternal Supreme Brahman in the form of Shiva, unifying Brahma ('A'), Vishnu ('U'), and Shiva ('M') into one indivisible Truth."
+        },
+        {
+          "number": "6.16.10",
+          "heading": "शिवोऽहम् — आत्मबोध",
+          "sanskrit": "निजानन्दस्वरूपोऽहं शिवोऽहं शिवकेवलः।",
+          "hindi": "जब साधक अहंकार और राग-द्वेष का त्याग कर ध्यान में स्थित होता है, तब वह अपने भीतर ही शान्त, आनन्दमय और अविनाशी शिवतत्त्व का अनुभव करता है।",
+          "text": "When the seeker lets go of ego and attachment in deep meditation, they realize the serene, blissful, imperishable Shiva-consciousness shining within their own heart."
+        }
+      ]
+    },
+    {
+      "chapter": 7,
+      "title": "वायवीय संहिता · शैव दर्शन, भस्म महिमा एवं परम मुक्ति",
+      "subtitle": "Samhita 7 · Vayaviya Samhita — Shaiva Siddhanta & Supreme Liberation",
+      "sections": [
+        {
+          "number": "7.1.24",
+          "heading": "पशुपति एवं पञ्चकृत्य",
+          "sanskrit": "सृष्टिः स्थितिश्च संहारस्तिरोभावोऽप्यनुग्रहः।\nपञ्चकृत्यानि देवस्य शिवस्य परमात्मनः॥",
+          "hindi": "सृष्टि (उत्पत्ति), स्थिति (पालन), संहार (लय), तिरोभाव (माया) और अनुग्रह (मोक्ष प्रदान करना)—ये पाँचों कार्य परम प्रभु भगवान सदाशिव की ही दिव्य लीला हैं।",
+          "text": "Creation, preservation, dissolution, concealment, and grace (liberation)—these five cosmic acts (Panchakritya) are the divine play of the Supreme Lord Sadashiva."
+        },
+        {
+          "number": "7.2.38",
+          "heading": "शिव पुराण की अन्तिम वन्दना",
+          "sanskrit": "शिवे भक्तिः शिवे भक्तिः शिवे भक्तिर्भवे भवे।\nअन्यथा शरणं नास्ति त्वमेव शरणं मम॥",
+          "hindi": "हे करुणासिन्धु महादेव! प्रत्येक जन्म में आपके श्रीचरणों में हमारी अचल भक्ति बनी रहे। आपके अतिरिक्त हमारा कोई दूसरा आश्रय नहीं है—आप ही हमारे परम रक्षक और शरणदाता हैं। ॐ नमः शिवाय!",
+          "text": "O Ocean of Compassion, Mahadeva, may our unwavering devotion remain at Your lotus feet in every life. We have no other refuge—You alone are our shelter. Om Namah Shivaya!"
+        }
+      ]
+    }
+  ]
+}

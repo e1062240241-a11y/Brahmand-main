@@ -116,11 +116,55 @@ export function useCommunityData(
         setLoading(true);
       }
       setHasMorePosts(true);
+
+      // Infer initial subgroup so messages, requests, events, and community details can load in parallel
+      const inferredSubgroup =
+        id === 'maharashtra-fallback' || cachedData?.community?.type === 'state'
+          ? 'state'
+          : id === 'bharat-fallback' ||
+            cachedData?.community?.type === 'country' ||
+            cachedData?.community?.type === 'national'
+          ? 'national'
+          : 'city';
+
+      if (ensureSocketRooms) {
+        ensureSocketRooms(inferredSubgroup);
+      }
+
+      const needJoinedCommunities =
+        inferredSubgroup === 'city' &&
+        !(Platform.OS === 'android' && stateCommunityIdRef.current);
+
+      let msgFetchSucceeded = true;
+      const [
+        communityResOrErr,
+        allJoinedRes,
+        reqResponse,
+        eventResponse,
+        initialMsgResponse,
+        festResponse,
+        globalReqResponse,
+      ] = await Promise.all([
+        getCommunity(id as string).catch((err) => ({ __error: err })),
+        needJoinedCommunities
+          ? getCommunities().catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] }),
+        getCommunityRequests({ community_id: id as string }).catch(() => ({ data: [] })),
+        getEvents().catch(() => ({ data: [] })),
+        getCommunityMessages(id as string, inferredSubgroup, 30).catch((err) => {
+          console.warn('[Community] getCommunityMessages failed, preserving cached posts:', err?.message || err);
+          msgFetchSucceeded = false;
+          return { data: null };
+        }),
+        getFestivalList().catch(() => ({ data: [] })),
+        inferredSubgroup === 'city'
+          ? getCommunityRequests({ status: 'active', limit: 50 }).catch(() => ({ data: [] }))
+          : Promise.resolve(null),
+      ]);
+
       let nextCommunity: any = { type: 'city', name: 'Community' };
-      try {
-        const response = await getCommunity(id as string);
-        nextCommunity = response.data;
-      } catch (err) {
+      if ((communityResOrErr as any)?.__error) {
+        const err = (communityResOrErr as any).__error;
         if (id === 'food_pune') {
           nextCommunity = {
             id: 'food_pune',
@@ -156,6 +200,8 @@ export function useCommunityData(
         } else {
           throw err;
         }
+      } else {
+        nextCommunity = (communityResOrErr as any).data;
       }
       setCommunity(nextCommunity);
 
@@ -166,69 +212,31 @@ export function useCommunityData(
           ? 'national'
           : 'city';
 
-      let stateCommunityId: string | null = null;
-      let countryCommunityId: string | null = null;
+      if (nextCommunity.type === 'city' && needJoinedCommunities) {
+        const joinedList = allJoinedRes?.data || [];
+        const stateCommunity = joinedList.find((c: any) => c.type === 'state');
+        const countryCommunity = joinedList.find((c: any) => c.type === 'country' || c.type === 'national');
 
-      if (nextCommunity.type === 'city') {
-        if (Platform.OS === 'android' && stateCommunityIdRef.current) {
-          stateCommunityId = stateCommunityIdRef.current;
-          countryCommunityId = countryCommunityIdRef.current;
-        } else {
-          try {
-            const allJoinedRes = await getCommunities().catch(() => ({ data: [] }));
-            const joinedList = allJoinedRes.data || [];
-
-            const stateCommunity = joinedList.find((c: any) => c.type === 'state');
-            const countryCommunity = joinedList.find((c: any) => c.type === 'country' || c.type === 'national');
-
-            if (stateCommunity) {
-              stateCommunityId = stateCommunity.id;
-              stateCommunityIdRef.current = stateCommunity.id;
-            }
-            if (countryCommunity) {
-              countryCommunityId = countryCommunity.id;
-              countryCommunityIdRef.current = countryCommunity.id;
-            }
-          } catch (e) {
-            console.warn('[Community] Failed to fetch joined communities:', e);
-          }
+        if (stateCommunity) {
+          stateCommunityIdRef.current = stateCommunity.id;
+        }
+        if (countryCommunity) {
+          countryCommunityIdRef.current = countryCommunity.id;
         }
       }
 
-      if (ensureSocketRooms) {
-        ensureSocketRooms(currentSubgroup);
-      }
-
-      let targetFetchCommId = id as string;
-      if (currentSubgroup === 'state' && stateCommunityId) {
-        targetFetchCommId = stateCommunityId;
-      } else if (currentSubgroup === 'national' && countryCommunityId) {
-        targetFetchCommId = countryCommunityId;
-      }
-
-      let msgFetchSucceeded = true;
-      const promises: Promise<any>[] = [
-        getCommunityRequests({ community_id: targetFetchCommId }).catch(() => ({ data: [] })),
-        getEvents().catch(() => ({ data: [] })),
-        getCommunityMessages(targetFetchCommId, currentSubgroup, 30).catch((err) => {
+      let msgResponse = initialMsgResponse;
+      if (currentSubgroup !== inferredSubgroup) {
+        if (ensureSocketRooms) {
+          ensureSocketRooms(currentSubgroup);
+        }
+        msgFetchSucceeded = true;
+        msgResponse = await getCommunityMessages(id as string, currentSubgroup, 30).catch((err) => {
           console.warn('[Community] getCommunityMessages failed, preserving cached posts:', err?.message || err);
           msgFetchSucceeded = false;
           return { data: null };
-        }),
-        getFestivalList().catch(() => ({ data: [] })),
-      ];
-
-      const isLocalCommunity = nextCommunity.type === 'city';
-      if (isLocalCommunity) {
-        promises.push(getCommunityRequests({ status: 'active', limit: 50 }).catch(() => ({ data: [] })));
+        });
       }
-
-      const results = await Promise.all(promises);
-      const reqResponse = results[0];
-      const eventResponse = results[1];
-      const msgResponse = results[2];
-      const festResponse = results[3];
-      const globalReqResponse = isLocalCommunity ? results[4] : null;
 
       if (msgResponse && msgResponse.data && msgResponse.data.locked) {
         setIsLocked(true);

@@ -166,10 +166,9 @@ const rigvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_bo
 const ramayanCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_5.webp' };
 const yajurvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' };
 const garudaPuranaCover = require('../../assets/images/library/garuda_puran.webp');
-const deviBhagavatamCover = require('../../assets/images/library/devi_bhagavatam.webp');
-const advaitaBodhaDeepikaCover = require('../../assets/images/library/advaita_bodha_deepika.webp');
 const scienceOfBreathCover = require('../../assets/images/library/science_of_breath.webp');
 const deviMahatmyamCover = require('../../assets/images/library/devi_mahatmyam.webp');
+const bhagavatMahapuranCover = require('../../assets/images/gita_cosmic_katha.jpg');
 const diyaImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_diya_new.webp' };
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -312,30 +311,6 @@ const BOOKS: LibraryBookItem[] = [
     keywords: 'devi mahatmyam durga saptashati chandi path markandeya shakti दुर्गा सप्तशती देवी माहात्म्यम्',
   },
   {
-    id: 'devi-bhagavatam',
-    title: 'Sri Devi Bhagavatam',
-    titleHi: 'देवी भागवत महापुराण',
-    subtitle: '12 SKANDHAS · DIVINE MOTHER',
-    cover: deviBhagavatamCover,
-    route: '/library/book/devi-bhagavatam',
-    category: 'epics',
-    hasTranslations: true,
-    badgeLabel: 'HI · EN · Audio',
-    keywords: 'devi bhagavatam bhagavata purana shakti durga gayatri देवी भागवत',
-  },
-  {
-    id: 'advaita-bodha-deepika',
-    title: 'Advaita Bodha Deepika',
-    titleHi: 'अद्वैत बोध दीपिका',
-    subtitle: 'LAMP OF NON-DUAL KNOWLEDGE',
-    cover: advaitaBodhaDeepikaCover,
-    route: '/library/book/advaita-bodha-deepika',
-    category: 'vedic',
-    hasTranslations: true,
-    badgeLabel: 'HI · EN · Audio',
-    keywords: 'advaita bodha deepika vedanta non dual self atman brahman अद्वैत बोध दीपिका',
-  },
-  {
     id: 'science-of-breath',
     title: 'Science of Breath',
     titleHi: 'प्राण और श्वास विज्ञान',
@@ -346,6 +321,30 @@ const BOOKS: LibraryBookItem[] = [
     hasTranslations: true,
     badgeLabel: 'HI · EN · Audio',
     keywords: 'science of breath pranayama prana yoga breathing yogi प्राण श्वास',
+  },
+  {
+    id: 'shrimad-bhagavat-mahapuran',
+    title: 'Shrimad Bhagavat Mahapuran',
+    titleHi: 'श्रीमद्भागवत महापुराण',
+    subtitle: '12 SKANDHAS · SHRI KRISHNA LEELA',
+    cover: bhagavatMahapuranCover,
+    route: '/library/book/shrimad-bhagavat-mahapuran',
+    category: 'epics',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'shrimad bhagavat mahapuran bhagwat krishna shukadeva skandha श्रीमद्भागवत महापुराण भागवत',
+  },
+  {
+    id: 'shiva-purana',
+    title: 'Shiva Purana',
+    titleHi: 'शिव पुराण',
+    subtitle: '7 SAMHITAS · GLORY OF LORD SHIVA',
+    cover: bhagavatMahapuranCover,
+    route: '/library/book/shiva-purana',
+    category: 'epics',
+    hasTranslations: true,
+    badgeLabel: 'HI · EN · Audio',
+    keywords: 'shiva purana shiv mahadev jyotirlinga rudra om namah shivaya शिव पुराण महादेव',
   },
 ];
 
@@ -362,6 +361,7 @@ interface UpcomingBookItem {
 const UPCOMING_BOOKS: UpcomingBookItem[] = [];
 
 const UPCOMING_BOOK_IDS = new Set(UPCOMING_BOOKS.map((b) => b.id));
+const ACTIVE_BOOK_IDS = new Set(BOOKS.map((b) => b.id));
 
 const BOOK_COVERS: Record<string, any> = {
   atharvaved: atharvavedCover,
@@ -374,10 +374,10 @@ const BOOK_COVERS: Record<string, any> = {
   'bhagvad-geeta': geetaCover,
   gita: geetaCover,
   'garuda-purana': garudaPuranaCover,
-  'devi-bhagavatam': deviBhagavatamCover,
-  'advaita-bodha-deepika': advaitaBodhaDeepikaCover,
   'science-of-breath': scienceOfBreathCover,
   'devi-mahatmyam': deviMahatmyamCover,
+  'shrimad-bhagavat-mahapuran': bhagavatMahapuranCover,
+  'shiva-purana': bhagavatMahapuranCover,
 };
 
 // ── 3D Parallax Book Card ───────────────────────────────────────────────────
@@ -549,7 +549,7 @@ function LibraryPage() {
 
     const seenIds = new Set<string>();
     return sorted.filter((b) => {
-      if (UPCOMING_BOOK_IDS.has(b.id) || seenIds.has(b.id)) return false;
+      if (!ACTIVE_BOOK_IDS.has(b.id) || UPCOMING_BOOK_IDS.has(b.id) || seenIds.has(b.id)) return false;
       seenIds.add(b.id);
       return true;
     });

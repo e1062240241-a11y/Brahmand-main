@@ -52,6 +52,8 @@ const BOOK_COVERS: Record<ClassicBookId, any> = {
   'advaita-bodha-deepika': require('../../../assets/images/library/advaita_bodha_deepika.webp'),
   'science-of-breath': require('../../../assets/images/library/science_of_breath.webp'),
   'devi-mahatmyam': require('../../../assets/images/library/devi_mahatmyam.webp'),
+  'shrimad-bhagavat-mahapuran': require('../../../assets/images/gita_cosmic_katha.jpg'),
+  'shiva-purana': require('../../../assets/images/gita_cosmic_katha.jpg'),
 };
 
 const convertToHindiNumerals = (num: number): string => {

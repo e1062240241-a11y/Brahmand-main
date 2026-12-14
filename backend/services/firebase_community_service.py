@@ -378,23 +378,37 @@ class FirebaseCommunityService:
     
     @staticmethod
     async def get_community(community_id: str) -> Dict[str, Any]:
-        """Get community details"""
+        """Get community details (cached, with bounded member profile lookup)."""
+        cache_key = f"community:detail:{community_id}"
+        try:
+            cached = await cache_manager.get(cache_key)
+            if cached is not None:
+                return cached
+        except Exception as e:
+            logger.warning(f"Cache get error for community {community_id}: {e}")
+
         db = await FirebaseCommunityService.get_db()
         community = await db.get_document('communities', community_id)
         if not community:
             raise ValueError("Community not found")
         
         owner_id = community.get('owner_id')
-        admin_ids = community.get('admin_ids', [])
-        member_ids = community.get('members', [])
+        admin_ids = community.get('admin_ids', []) or []
+        member_ids = community.get('members', []) or []
         
-        # Fetch all members' details
-        all_member_ids = list(set((member_ids if member_ids else []) + (admin_ids if admin_ids else []) + ([owner_id] if owner_id else [])))
-        user_docs = await db.get_documents_batch('users', all_member_ids)
+        # Preserve exact total member count, but cap user-profile batch reads to avoid
+        # fetching thousands of user documents on city/state/country community opens.
+        all_member_ids = list(dict.fromkeys(
+            ([owner_id] if owner_id else []) + list(admin_ids) + list(member_ids)
+        ))
+        detail_ids = list(dict.fromkeys(
+            ([owner_id] if owner_id else []) + list(admin_ids) + list(member_ids[:50])
+        ))
+        user_docs = await db.get_documents_batch('users', detail_ids)
         user_map = {u['id']: u for u in user_docs if u}
         
         all_members_details = []
-        for mid in all_member_ids:
+        for mid in detail_ids:
             user_doc = user_map.get(mid)
             name = user_doc.get('name', 'Unknown User') if user_doc else 'Unknown User'
             photo = user_doc.get('photo') if user_doc else None
@@ -425,13 +439,13 @@ class FirebaseCommunityService:
         admin_names = [m['name'] for m in all_members_details if m['role'] == 'Admin']
         member_names = [m['name'] for m in all_members_details if m['role'] == 'Member']
         
-        return {
+        result = {
             "id": community['id'],
             "name": community['name'],
             "type": community['type'],
             "location": community.get('location', {}),
             "code": community.get('code', ''),
-            "member_count": len(all_member_ids),
+            "member_count": max(len(all_member_ids), int(community.get('member_count') or 0)),
             "members": all_member_ids,
             "subgroups": community.get('subgroups', []),
             "owner_id": owner_id,
@@ -444,6 +458,13 @@ class FirebaseCommunityService:
             "description": community.get('description', ''),
             "members_details": all_members_details
         }
+
+        try:
+            await cache_manager.set(cache_key, result, ttl=60)
+        except Exception as e:
+            logger.warning(f"Cache set error for community {community_id}: {e}")
+
+        return result
     
     @staticmethod
     async def join_by_code(user_id: str, code: str) -> Dict[str, Any]:

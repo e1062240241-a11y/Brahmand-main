@@ -19,6 +19,24 @@ const DARK   = '#1A1A1A';
 const BROWN  = '#5A4136';
 const CLAY   = '#8E7164';
 
+const BOOK_ROUTES: Record<string, string> = {
+  'bhagvad-geeta': '/library/bhagavad-gita-3d',
+  'ramcharitmanas': '/library/ramcharitmanas',
+  'atharvaved': '/library/atharvaved',
+  'rigveda': '/library/rigveda',
+  'upanishads': '/library/upanishads',
+  'mahabharata': '/library/mahabharata',
+  'yajurveda': '/library/yajurveda',
+  'ramayan': '/library/ramayan',
+  'garuda-purana': '/library/book/garuda-purana',
+  'science-of-breath': '/library/book/science-of-breath',
+  'devi-mahatmyam': '/library/book/devi-mahatmyam',
+  'shrimad-bhagavat-mahapuran': '/library/book/shrimad-bhagavat-mahapuran',
+  'shiva-purana': '/library/book/shiva-purana',
+};
+
+const ACTIVE_BOOK_IDS = new Set(Object.keys(BOOK_ROUTES));
+
 export default function ContinueReadingPage() {
   const router   = useRouter();
   const insets   = useSafeAreaInsets();
@@ -29,38 +47,23 @@ export default function ContinueReadingPage() {
 
   const activeBooks = useMemo(() => {
     return Object.values(progresses || {})
-      .filter(p => p.progressPercent > 0)
+      .filter(p => p.progressPercent > 0 && ACTIVE_BOOK_IDS.has(p.id === 'gita' ? 'bhagvad-geeta' : p.id))
       .sort((a, b) => (b.lastOpenedTime || 0) - (a.lastOpenedTime || 0));
   }, [progresses]);
 
   const handleContinue = (bookId: string) => {
-    // Map internal book ID to route path
-    const routeMap: Record<string, string> = {
-      'bhagvad-geeta': '/library/bhagavad-gita-3d',
-      'ramcharitmanas': '/library/ramcharitmanas',
-      'atharvaved': '/library/atharvaved',
-      'rigveda': '/library/rigveda',
-      'upanishads': '/library/upanishads',
-      'mahabharata': '/library/mahabharata',
-      'yajurveda': '/library/yajurveda',
-      'ramayan': '/library/ramayan',
-      'garuda-purana': '/library/book/garuda-purana',
-      'devi-bhagavatam': '/library/book/devi-bhagavatam',
-      'advaita-bodha-deepika': '/library/book/advaita-bodha-deepika',
-      'science-of-breath': '/library/book/science-of-breath',
-      'devi-mahatmyam': '/library/book/devi-mahatmyam',
-    };
-    const route = routeMap[bookId] || `/library/${bookId}`;
+    const normalizedId = bookId === 'gita' ? 'bhagvad-geeta' : bookId;
+    const route = BOOK_ROUTES[normalizedId] || `/library/${normalizedId}`;
     router.push(route as any);
   };
 
   const getBookCover = (bookId: string) => {
     const coverMap: Record<string, any> = {
       'garuda-purana': require('../../assets/images/library/garuda_puran.webp'),
-      'devi-bhagavatam': require('../../assets/images/library/devi_bhagavatam.webp'),
-      'advaita-bodha-deepika': require('../../assets/images/library/advaita_bodha_deepika.webp'),
       'science-of-breath': require('../../assets/images/library/science_of_breath.webp'),
       'devi-mahatmyam': require('../../assets/images/library/devi_mahatmyam.webp'),
+      'shrimad-bhagavat-mahapuran': require('../../assets/images/gita_cosmic_katha.jpg'),
+      'shiva-purana': require('../../assets/images/gita_cosmic_katha.jpg'),
       'ramcharitmanas': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_1.webp' },
       'rigveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_2.webp' },
       'yajurveda': { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_book_3.webp' },
@@ -87,10 +90,10 @@ export default function ContinueReadingPage() {
       'yajurveda': 'यजुर्वेद',
       'ramayan': 'वाल्मीकि रामायण',
       'garuda-purana': 'गरुड़ पुराण',
-      'devi-bhagavatam': 'देवी भागवत महापुराण',
-      'advaita-bodha-deepika': 'अद्वैत बोध दीपिका',
       'science-of-breath': 'प्राण और श्वास विज्ञान',
       'devi-mahatmyam': 'श्री दुर्गा सप्तशती',
+      'shrimad-bhagavat-mahapuran': 'श्रीमद्भागवत महापुराण',
+      'shiva-purana': 'शिव पुराण',
     };
     const titlesEn: Record<string, string> = {
       'bhagvad-geeta': 'Bhagavad Gita',
@@ -102,10 +105,10 @@ export default function ContinueReadingPage() {
       'yajurveda': 'Yajurveda',
       'ramayan': 'Ramayan',
       'garuda-purana': 'Garuda Purana',
-      'devi-bhagavatam': 'Sri Devi Bhagavatam',
-      'advaita-bodha-deepika': 'Advaita Bodha Deepika',
       'science-of-breath': 'Science of Breath',
       'devi-mahatmyam': 'Devi Mahatmyam',
+      'shrimad-bhagavat-mahapuran': 'Shrimad Bhagavat Mahapuran',
+      'shiva-purana': 'Shiva Purana',
     };
     return (isHindi ? titlesHi[bookId] : titlesEn[bookId]) || bookId;
   };
