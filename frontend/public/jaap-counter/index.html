@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Jaap Mala Counter (108 Beads) &amp; Live Mantra Chanting | Brahmand</title>
+  <meta name="description" content="Free online 108-bead Jaap Mala Counter for Om Namah Shivaya, Hare Krishna, Gayatri Mantra & Ram Naam. Track daily malas and join Live Jaap Rooms on Brahmand App." />
+  <meta name="keywords" content="online jaap mala counter, jaap counter app, 108 beads mantra counter, digital rudraksha mala, live jaap room, mantra chanting app, Brahmand jaap" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://brahmand.app/jaap-counter/" />
+  <meta property="og:title" content="Online Jaap Mala Counter (108 Beads) & Live Mantra Chanting | Brahmand" />
+  <meta property="og:site_name" content="Brahmand" />
+  <meta property="og:url" content="https://brahmand.app/jaap-counter/" />
+  <meta property="og:description" content="Count 108-bead mantras online for free, earn Jaap certificates, and join Live Jaap Rooms with devotees worldwide on Brahmand." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Online Jaap Mala Counter (108 Beads) & Live Mantra Chanting | Brahmand" />
+  <meta name="twitter:description" content="Count 108-bead mantras online for free and join Live Jaap Rooms on Brahmand." />
+  <meta name="twitter:image" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+  <link rel="icon" href="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+  <link rel="apple-touch-icon" href="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How does the 108-bead Online Jaap Counter work?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Tap the Jaap button after each mantra repetition. Every 108 counts completes 1 Mala automatically. In the Brahmand App, your daily and lifetime Jaap counts are saved with haptic feedback and milestone certificates."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What is Live Jaap Room on Brahmand?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Live Jaap Rooms let devotees chant together in real-time synchronized audio rooms, see global active chanters, and build a consistent daily sadhana habit."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I use Brahmand Jaap Counter offline?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, Ekant Jaap inside the Brahmand App works offline as well as online with custom mantra audio and serene visual themes."
+        }
+      }
+    ]
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: #FDFBF7;
+      color: #2C2C2C;
+      line-height: 1.6;
+    }
+    header {
+      background: #FFFFFF;
+      border-bottom: 1px solid rgba(212, 175, 55, 0.35);
+      padding: 14px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #8F1C14;
+      font-weight: 800;
+      letter-spacing: 1px;
+      font-size: 18px;
+    }
+    .brand img { width: 34px; height: 34px; border-radius: 8px; }
+    .nav-cta {
+      background: linear-gradient(135deg, #B8332A 0%, #8F1C14 100%);
+      color: #FFFFFF;
+      text-decoration: none;
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    main { max-width: 880px; margin: 0 auto; padding: 28px 18px 56px; }
+    .counter-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      border-radius: 22px;
+      padding: 28px 20px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(139, 46, 26, 0.07);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: #FF6B00;
+      margin-bottom: 6px;
+    }
+    h1 { font-size: 26px; color: #8F1C14; margin-bottom: 10px; }
+    .mantra-select {
+      margin: 12px auto 18px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.6);
+      background: #FDF6EC;
+      color: #5A4136;
+      font-size: 15px;
+      font-weight: 600;
+      max-width: 100%;
+    }
+    .stats {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      margin-bottom: 20px;
+    }
+    .stat-box {
+      background: #FDF6EC;
+      padding: 10px 18px;
+      border-radius: 12px;
+      min-width: 110px;
+    }
+    .stat-num { font-size: 26px; font-weight: 800; color: #8F1C14; }
+    .stat-label { font-size: 12px; color: #6B7280; text-transform: uppercase; letter-spacing: 0.6px; }
+    .tap-btn {
+      width: 156px;
+      height: 156px;
+      border-radius: 50%;
+      border: 4px solid #D4AF37;
+      background: radial-gradient(circle at 30% 30%, #FF8C3B, #B8332A);
+      color: #FFFFFF;
+      font-size: 20px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(184, 51, 42, 0.3);
+      transition: transform 0.08s ease;
+      user-select: none;
+    }
+    .tap-btn:active { transform: scale(0.95); }
+    .reset-btn {
+      display: inline-block;
+      margin-top: 14px;
+      background: transparent;
+      border: none;
+      color: #6B7280;
+      font-size: 13px;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .cta-wrap { margin-top: 22px; }
+    .btn-primary {
+      display: inline-block;
+      background: linear-gradient(135deg, #B8332A 0%, #8F1C14 100%);
+      color: #FFFFFF;
+      text-decoration: none;
+      padding: 14px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+      box-shadow: 0 6px 18px rgba(143, 28, 20, 0.25);
+    }
+    h2 { font-size: 21px; color: #8F1C14; margin: 26px 0 12px; }
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .f-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      border-radius: 14px;
+      padding: 16px;
+      font-size: 14px;
+    }
+    .f-card strong { color: #8F1C14; display: block; margin-bottom: 4px; font-size: 15px; }
+    .faq-item {
+      background: #FFFFFF;
+      border: 1px solid rgba(0, 0, 0, 0.07);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+    }
+    .faq-item h3 { font-size: 15px; color: #1F2937; margin-bottom: 6px; }
+    .faq-item p { font-size: 14px; color: #4B5563; }
+    .links {
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid rgba(212, 175, 55, 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 14px;
+    }
+    .links a { color: #8F1C14; font-weight: 600; text-decoration: none; }
+    footer { text-align: center; padding: 20px; font-size: 13px; color: #6B7280; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="nav">
+      <a class="brand" href="https://brahmand.app/">
+        <img src="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" alt="Brahmand Logo" />
+        <span>BRAHMAND</span>
+      </a>
+      <a class="nav-cta" href="/download/">Download App</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="counter-card">
+      <div class="eyebrow">Digital Rudraksha Mala • 108 Beads</div>
+      <h1>Online Jaap Mala Counter</h1>
+      <select id="mantraSelect" class="mantra-select" aria-label="Choose Mantra">
+        <option value="ॐ नमः शिवाय (Om Namah Shivaya)">ॐ नमः शिवाय (Om Namah Shivaya)</option>
+        <option value="हरे कृष्ण महामंत्र (Hare Krishna)">हरे कृष्ण महामंत्र (Hare Krishna)</option>
+        <option value="ॐ नमो भगवते वासुदेवाय">ॐ नमो भगवते वासुदेवाय</option>
+        <option value="जय श्री राम (Jai Shri Ram)">जय श्री राम (Jai Shri Ram)</option>
+        <option value="गायत्री मंत्र (Gayatri Mantra)">गायत्री मंत्र (Gayatri Mantra)</option>
+      </select>
+
+      <div class="stats">
+        <div class="stat-box">
+          <div class="stat-num" id="beadCount">0</div>
+          <div class="stat-label">Beads / 108</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" id="malaCount">0</div>
+          <div class="stat-label">Malas Done</div>
+        </div>
+      </div>
+
+      <button type="button" id="tapBtn" class="tap-btn">TAP<br />JAAP 📿</button>
+      <div><button type="button" id="resetBtn" class="reset-btn">Reset Counter</button></div>
+
+      <div class="cta-wrap">
+        <a class="btn-primary" href="/download/">Save Progress &amp; Join Live Jaap in Brahmand App ➔</a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Why Chant with the Brahmand App?</h2>
+      <div class="features-grid">
+        <div class="f-card">
+          <strong>📿 Ekant Jaap (Offline/Online)</strong>
+          Haptic bead feedback, background mantra audio, and serene devotional themes.
+        </div>
+        <div class="f-card">
+          <strong>🔴 Live Jaap Rooms</strong>
+          Chant together in real-time with devotees worldwide and see active chanters live.
+        </div>
+        <div class="f-card">
+          <strong>🏆 Jaap Certificates</strong>
+          Unlock downloadable spiritual milestone certificates at 11,000, 1,00,000+ chants.
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Frequently Asked Questions</h2>
+      <div class="faq-item">
+        <h3>How does the 108-bead Online Jaap Counter work?</h3>
+        <p>Tap the Jaap button after each mantra repetition. Every 108 counts completes 1 full Mala automatically. Download the Brahmand App to save your lifetime progress and earn certificates.</p>
+      </div>
+      <div class="faq-item">
+        <h3>What is Live Jaap Room on Brahmand?</h3>
+        <p>Live Jaap Rooms let devotees chant together in synchronized audio sessions, helping you build a consistent daily spiritual practice.</p>
+      </div>
+    </section>
+
+    <nav class="links" aria-label="Explore more Brahmand features">
+      <a href="/bhagavad-gita/">📖 Read Bhagavad Gita</a>
+      <a href="/kundli-panchang/">📅 Free Kundli &amp; Daily Panchang</a>
+      <a href="/download/">📲 Download Brahmand App</a>
+      <a href="/">🏠 Open Brahmand Web</a>
+    </nav>
+  </main>
+
+  <footer>© Brahmand (Sanatan Lok) • Free Sanatan Spiritual Ecosystem</footer>
+
+  <script>
+    (function () {
+      var beads = 0;
+      var malas = 0;
+      var beadEl = document.getElementById('beadCount');
+      var malaEl = document.getElementById('malaCount');
+      var tapBtn = document.getElementById('tapBtn');
+      var resetBtn = document.getElementById('resetBtn');
+
+      tapBtn.addEventListener('click', function () {
+        beads += 1;
+        if (beads >= 108) {
+          beads = 0;
+          malas += 1;
+        }
+        beadEl.textContent = String(beads);
+        malaEl.textContent = String(malas);
+      });
+
+      resetBtn.addEventListener('click', function () {
+        beads = 0;
+        malas = 0;
+        beadEl.textContent = '0';
+        malaEl.textContent = '0';
+      });
+    })();
+  </script>
+</body>
+</html>

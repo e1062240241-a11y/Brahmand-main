@@ -168,7 +168,8 @@ const yajurvedaCover = { uri: 'https://brahmandfeed23.b-cdn.net/assets/featured_
 const garudaPuranaCover = require('../../assets/images/library/garuda_puran.webp');
 const scienceOfBreathCover = require('../../assets/images/library/science_of_breath.webp');
 const deviMahatmyamCover = require('../../assets/images/library/devi_mahatmyam.webp');
-const bhagavatMahapuranCover = require('../../assets/images/gita_cosmic_katha.jpg');
+const bhagavatMahapuranCover = require('../../assets/images/library/shrimad_bhagavat_mahapuran.webp');
+const shivaPuranaCover = require('../../assets/images/library/shiva_purana.webp');
 const diyaImage = { uri: 'https://brahmandfeed23.b-cdn.net/assets/library_diya_new.webp' };
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -339,7 +340,7 @@ const BOOKS: LibraryBookItem[] = [
     title: 'Shiva Purana',
     titleHi: 'शिव पुराण',
     subtitle: '7 SAMHITAS · GLORY OF LORD SHIVA',
-    cover: bhagavatMahapuranCover,
+    cover: shivaPuranaCover,
     route: '/library/book/shiva-purana',
     category: 'epics',
     hasTranslations: true,
@@ -377,7 +378,7 @@ const BOOK_COVERS: Record<string, any> = {
   'science-of-breath': scienceOfBreathCover,
   'devi-mahatmyam': deviMahatmyamCover,
   'shrimad-bhagavat-mahapuran': bhagavatMahapuranCover,
-  'shiva-purana': bhagavatMahapuranCover,
+  'shiva-purana': shivaPuranaCover,
 };
 
 // ── 3D Parallax Book Card ───────────────────────────────────────────────────
