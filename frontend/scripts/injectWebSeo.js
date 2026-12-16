@@ -51,25 +51,39 @@ const SEO_HEAD_TAGS = `
             url: SEO_URL,
           },
           {
+<<<<<<< HEAD
             '@type': 'Organization',
             name: 'Brahmand',
             alternateName: 'Sanatan Lok',
             url: SEO_URL,
             logo: SEO_IMAGE,
-            sameAs: [
-              'https://play.google.com/store/apps/details?id=com.brahmand.app',
-              'https://apps.apple.com/in/app/brahmand-app/id6765467224',
-            ],
-          },
-          {
+=======
             '@type': ['SoftwareApplication', 'MobileApplication'],
             name: 'Brahmand',
-            alternateName: ['Brahmand App', 'Sanatan Lok'],
+            alternateName: 'Sanatan Lok',
             applicationCategory: 'LifestyleApplication',
             operatingSystem: 'Android, iOS, Web',
             url: SEO_URL,
             downloadUrl: 'https://play.google.com/store/apps/details?id=com.brahmand.app',
             installUrl: 'https://brahmand.app/download/',
+>>>>>>> 28263868c7f95b0f6ff854fdb5db486d7b7e282a
+            sameAs: [
+              'https://play.google.com/store/apps/details?id=com.brahmand.app',
+              'https://apps.apple.com/in/app/brahmand-app/id6765467224',
+            ],
+<<<<<<< HEAD
+          },
+          {
+            '@type': 'SoftwareApplication',
+            name: 'Brahmand',
+            alternateName: ['Brahmand App', 'Sanatan Lok'],
+            applicationCategory: 'LifestyleApplication',
+            operatingSystem: 'Android, iOS, Web',
+            url: SEO_URL,
+            downloadUrl: 'https://brahmand.app/download/',
+            image: SEO_IMAGE,
+            description: SEO_DESC,
+=======
             image: SEO_IMAGE,
             description: SEO_DESC,
             featureList: [
@@ -79,6 +93,7 @@ const SEO_HEAD_TAGS = `
               '1000+ Live Temple Darshan',
               'Sanatan Community',
             ],
+>>>>>>> 28263868c7f95b0f6ff854fdb5db486d7b7e282a
             offers: {
               '@type': 'Offer',
               price: '0',
