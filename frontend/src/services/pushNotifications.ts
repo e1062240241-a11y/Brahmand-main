@@ -437,7 +437,15 @@ export async function scheduleDailyScriptureNotifications(
       if (Array.isArray(pending)) {
         await Promise.all(
           pending
-            .filter((item: any) => typeof item?.identifier === 'string' && item.identifier.startsWith('daily_thought_'))
+            .filter((item: any) => {
+              const id = item?.identifier;
+              const type = item?.content?.data?.type;
+              return (
+                type === 'thought_of_the_day' ||
+                (typeof id === 'string' &&
+                  (id.startsWith('daily_thought_') || id.startsWith('daily_scripture_')))
+              );
+            })
             .map((item: any) => Notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => {}))
         );
       }
@@ -467,7 +475,8 @@ export async function scheduleDailyScriptureNotifications(
 
         const thought = getThoughtOfTheDay(slot.thoughtOffset, triggerDate);
         const { title, body, route } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi, triggerDate);
-        const identifier = `daily_thought_${dayOffset}_${slot.timeOfDay}`;
+        const dateKey = `${triggerDate.getFullYear()}_${String(triggerDate.getMonth() + 1).padStart(2, '0')}_${String(triggerDate.getDate()).padStart(2, '0')}`;
+        const identifier = `daily_thought_${dateKey}_${slot.timeOfDay}`;
 
         tasks.push({
           timeOfDay: slot.timeOfDay,
