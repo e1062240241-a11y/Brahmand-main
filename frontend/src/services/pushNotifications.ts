@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from './api';
-import { DailyThoughtItem, getThoughtOfTheDay } from '../constants/dailyThoughts';
+import { DailyThoughtItem, getDhanuSankrantiGitaWindow, getThoughtOfTheDay } from '../constants/dailyThoughts';
 import { useLanguageStore } from '../utils/i18n';
 
 // Dynamic import for web compatibility
@@ -352,19 +352,37 @@ export async function scheduleLibraryReadingNotification(
 function buildThoughtNotificationContent(
   thought: DailyThoughtItem,
   timeOfDay: 'morning' | 'evening',
-  isHindi: boolean
+  isHindi: boolean,
+  triggerDate: Date = new Date()
 ) {
   const emoji = timeOfDay === 'morning' ? '🌅' : '🌙';
+  const dhanuWindow = getDhanuSankrantiGitaWindow(triggerDate);
+
+  if (dhanuWindow) {
+    const { dayNumber, totalDays, daysRemaining } = dhanuWindow;
+    const title = isHindi
+      ? `${emoji} धनु संक्रांति · दिन ${dayNumber}/${totalDays} · श्रीमद्भगवद्गीता`
+      : `${emoji} Dhanu Sankranti · Day ${dayNumber}/${totalDays} · Bhagavad Gita`;
+    const body = isHindi
+      ? dayNumber === 1
+        ? `धनु संक्रांति से अगले ${totalDays} दिन ब्रह्माण्ड पुस्तकालय में श्रीमद्भगवद्गीता का पाठ करें। “${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
+        : `धनु संक्रांति गीता संकल्प (शेष ${daysRemaining}/${totalDays} दिन): ब्रह्माण्ड पुस्तकालय में श्रीमद्भगवद्गीता पढ़ें। “${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
+      : dayNumber === 1
+        ? `Dhanu Sankranti begins today! Read Bhagavad Gita for the next ${totalDays} days in Brahmand Library. “${thought.english}” — ${thought.refEn}`
+        : `Dhanu Sankranti Sankalp (${daysRemaining} of ${totalDays} days left): Read Bhagavad Gita in Brahmand Library. “${thought.english}” — ${thought.refEn}`;
+    return { title, body, route: '/library/bhagavad-gita-3d' };
+  }
+
   const title = isHindi
     ? `${emoji} ${timeOfDay === 'morning' ? 'आज का पावन विचार' : 'संध्या पावन विचार'} · ${thought.bookTitleHi}`
     : `${emoji} ${timeOfDay === 'morning' ? 'Thought of the Day' : 'Evening Thought'} · ${thought.bookTitleEn}`;
   const body = isHindi
     ? `“${thought.original.replace(/\n/g, ' ')}” — ${thought.hindi}`
     : `“${thought.english}” — ${thought.refEn}`;
-  return { title, body };
+  return { title, body, route: thought.route || '/library' };
 }
 
-const DAILY_SCRIPTURE_STATE_KEY = 'DAILY_SCRIPTURE_NOTIF_STATE_v1';
+const DAILY_SCRIPTURE_STATE_KEY = 'DAILY_SCRIPTURE_NOTIF_STATE_v2';
 let dailyScriptureInFlight: Promise<{ morningNotifId: string | null; nightNotifId: string | null }> | null = null;
 let lastDailyScriptureKey: string | null = null;
 
@@ -448,7 +466,7 @@ export async function scheduleDailyScriptureNotifications(
         }
 
         const thought = getThoughtOfTheDay(slot.thoughtOffset, triggerDate);
-        const { title, body } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi);
+        const { title, body, route } = buildThoughtNotificationContent(thought, slot.timeOfDay, isHindi, triggerDate);
         const identifier = `daily_thought_${dayOffset}_${slot.timeOfDay}`;
 
         tasks.push({
@@ -461,7 +479,7 @@ export async function scheduleDailyScriptureNotifications(
               data: {
                 type: 'thought_of_the_day',
                 timeOfDay: slot.timeOfDay,
-                route: thought.route || '/library',
+                route,
                 bookTitle: isHindi ? thought.bookTitleHi : thought.bookTitleEn,
               },
               sound: soundFile,

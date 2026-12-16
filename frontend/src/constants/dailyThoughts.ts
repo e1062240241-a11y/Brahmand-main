@@ -82,12 +82,64 @@ export const DAILY_THOUGHTS: DailyThoughtItem[] = [
   },
 ];
 
+export interface DhanuSankrantiGitaWindow {
+  isActive: boolean;
+  dayNumber: number; // 1..29
+  totalDays: number; // 29
+  daysRemaining: number; // 29..1
+}
+
+/**
+ * Returns the 29-day Dhanu Sankranti (Dhanu Masa / Kharmas) Bhagavad Gita reading window
+ * (Dec 16 through Jan 13, inclusive, right before Makar Sankranti on Jan 14).
+ */
+export function getDhanuSankrantiGitaWindow(date: Date = new Date()): DhanuSankrantiGitaWindow | null {
+  const month = date.getMonth() + 1; // 1..12
+  const day = date.getDate(); // 1..31
+  const year = date.getFullYear();
+
+  let startYear: number | null = null;
+  if (month === 12 && day >= 16) {
+    startYear = year;
+  } else if (month === 1 && day <= 13) {
+    startYear = year - 1;
+  }
+
+  if (startYear === null) {
+    return null;
+  }
+
+  const startMs = new Date(startYear, 11, 16, 0, 0, 0, 0).getTime();
+  const currentMs = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
+  const dayNumber = Math.floor((currentMs - startMs) / (1000 * 60 * 60 * 24)) + 1;
+  const totalDays = 29;
+
+  if (dayNumber < 1 || dayNumber > totalDays) {
+    return null;
+  }
+
+  return {
+    isActive: true,
+    dayNumber,
+    totalDays,
+    daysRemaining: totalDays - dayNumber + 1,
+  };
+}
+
 export function getDayOfYear(date: Date = new Date()): number {
   const start = new Date(date.getFullYear(), 0, 0);
   return Math.floor((date.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
 }
 
 export function getThoughtOfTheDay(offsetIndex: number = 0, date: Date = new Date()): DailyThoughtItem {
+  const dhanuWindow = getDhanuSankrantiGitaWindow(date);
+  if (dhanuWindow) {
+    const gitaThoughts = DAILY_THOUGHTS.filter((t) => t.route === '/library/bhagavad-gita-3d');
+    if (gitaThoughts.length > 0) {
+      const idx = Math.abs(dhanuWindow.dayNumber - 1 + offsetIndex) % gitaThoughts.length;
+      return gitaThoughts[idx];
+    }
+  }
   const idx = Math.abs(getDayOfYear(date) + offsetIndex) % DAILY_THOUGHTS.length;
   return DAILY_THOUGHTS[idx];
 }

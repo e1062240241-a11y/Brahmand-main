@@ -35,6 +35,10 @@ const SEO_HEAD_TAGS = `
     <meta name="twitter:title" content="${SEO_TITLE_PLAIN}" />
     <meta name="twitter:description" content="${SEO_DESC}" />
     <meta name="twitter:image" content="${SEO_IMAGE}" />
+    <meta name="apple-itunes-app" content="app-id=6765467224, app-argument=https://brahmand.app/" />
+    <link rel="alternate" href="android-app://com.brahmand.app/https/brahmand.app/" />
+    <link rel="alternate" href="ios-app://6765467224/https/brahmand.app/" />
+    <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="${SEO_IMAGE}" />
     <script type="application/ld+json">
       ${JSON.stringify({
@@ -58,15 +62,23 @@ const SEO_HEAD_TAGS = `
             ],
           },
           {
-            '@type': 'SoftwareApplication',
+            '@type': ['SoftwareApplication', 'MobileApplication'],
             name: 'Brahmand',
             alternateName: ['Brahmand App', 'Sanatan Lok'],
             applicationCategory: 'LifestyleApplication',
             operatingSystem: 'Android, iOS, Web',
             url: SEO_URL,
-            downloadUrl: 'https://brahmand.app/download/',
+            downloadUrl: 'https://play.google.com/store/apps/details?id=com.brahmand.app',
+            installUrl: 'https://brahmand.app/download/',
             image: SEO_IMAGE,
             description: SEO_DESC,
+            featureList: [
+              'Bhagavad Gita 3D & Audio in Sanskrit, Hindi, English',
+              'Live Jaap Counter & Mantra Rooms',
+              'Daily Panchang, Muhurat & Kundli',
+              '1000+ Live Temple Darshan',
+              'Sanatan Community',
+            ],
             offers: {
               '@type': 'Offer',
               price: '0',

@@ -38,6 +38,10 @@ export default function Root({ children }: PropsWithChildren) {
           content="Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand."
         />
         <meta name="twitter:image" content="https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png" />
+        <meta name="apple-itunes-app" content="app-id=6765467224, app-argument=https://brahmand.app/" />
+        <link rel="alternate" href="android-app://com.brahmand.app/https/brahmand.app/" />
+        <link rel="alternate" href="ios-app://6765467224/https/brahmand.app/" />
+        <link rel="manifest" href="/manifest.json" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -62,16 +66,24 @@ export default function Root({ children }: PropsWithChildren) {
                   ],
                 },
                 {
-                  "@type": "SoftwareApplication",
+                  "@type": ["SoftwareApplication", "MobileApplication"],
                   name: "Brahmand",
                   alternateName: ["Brahmand App", "Sanatan Lok"],
                   applicationCategory: "LifestyleApplication",
                   operatingSystem: "Android, iOS, Web",
                   url: "https://brahmand.app/",
-                  downloadUrl: "https://brahmand.app/download/",
+                  downloadUrl: "https://play.google.com/store/apps/details?id=com.brahmand.app",
+                  installUrl: "https://brahmand.app/download/",
                   image: "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png",
                   description:
                     "Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand.",
+                  featureList: [
+                    "Bhagavad Gita 3D & Audio in Sanskrit, Hindi, English",
+                    "Live Jaap Counter & Mantra Rooms",
+                    "Daily Panchang, Muhurat & Kundli",
+                    "1000+ Live Temple Darshan",
+                    "Sanatan Community",
+                  ],
                   offers: {
                     "@type": "Offer",
                     price: "0",

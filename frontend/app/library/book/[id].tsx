@@ -50,10 +50,10 @@ const BOOK_COVERS: Record<ClassicBookId, any> = {
   'garuda-purana': require('../../../assets/images/library/garuda_puran.png'),
   'devi-bhagavatam': require('../../../assets/images/library/devi_bhagavatam.webp'),
   'advaita-bodha-deepika': require('../../../assets/images/library/advaita_bodha_deepika.webp'),
-  'science-of-breath': require('../../../assets/images/library/science_of_breath.webp'),
+  'science-of-breath': require('../../../assets/images/library/science_of_breath.png'),
   'devi-mahatmyam': require('../../../assets/images/library/devi_mahatmyam.webp'),
-  'shrimad-bhagavat-mahapuran': require('../../../assets/images/gita_cosmic_katha.jpg'),
-  'shiva-purana': require('../../../assets/images/gita_cosmic_katha.jpg'),
+  'shrimad-bhagavat-mahapuran': require('../../../assets/images/library/shrimad_bhagavat_mahapuran.png'),
+  'shiva-purana': require('../../../assets/images/library/shiva_purana.png'),
 };
 
 const convertToHindiNumerals = (num: number): string => {
