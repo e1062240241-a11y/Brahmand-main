@@ -1013,14 +1013,38 @@ class FirebaseNotificationService:
                 logger.warning(f"Error checking 4-day limit for library_reminder: {err}")
 
         # Set title, body and navigation route with Thought of the Day
-        from constants.daily_thoughts import get_thought_of_the_day
+        from constants.daily_thoughts import get_dhanu_sankranti_gita_window, get_thought_of_the_day
         thought = get_thought_of_the_day()
+        dhanu_window = get_dhanu_sankranti_gita_window()
 
         if book_name and str(book_name).strip():
             clean_book_name = str(book_name).strip()
-            title = "🔖 Pick up your reading session"
-            body = f'"{clean_book_name}" is waiting in your library. Thought of the Day: “{thought["en"]}”'
-            route = target_route or "/library"
+            if dhanu_window and "gita" in clean_book_name.lower():
+                day_num = dhanu_window["day_number"]
+                total_days = dhanu_window["total_days"]
+                days_left = dhanu_window["days_remaining"]
+                title = f"🪔 Dhanu Sankranti · Day {day_num}/{total_days} · Bhagavad Gita"
+                body = (
+                    f'Dhanu Sankranti begins today! Read "{clean_book_name}" for the next {total_days} days in Brahmand Library. “{thought["en"]}”'
+                    if day_num == 1
+                    else f'Dhanu Sankranti Sankalp ({days_left} of {total_days} days left): Continue "{clean_book_name}" in Brahmand Library. “{thought["en"]}”'
+                )
+                route = target_route or "/library/bhagavad-gita-3d"
+            else:
+                title = "🔖 Pick up your reading session"
+                body = f'"{clean_book_name}" is waiting in your library. Thought of the Day: “{thought["en"]}”'
+                route = target_route or "/library"
+        elif dhanu_window:
+            day_num = dhanu_window["day_number"]
+            total_days = dhanu_window["total_days"]
+            days_left = dhanu_window["days_remaining"]
+            title = f"🪔 Dhanu Sankranti · Day {day_num}/{total_days} · Bhagavad Gita"
+            body = (
+                f"Dhanu Sankranti begins today! Read Bhagavad Gita for the next {total_days} days in Brahmand Library. “{thought['en']}”"
+                if day_num == 1
+                else f"Dhanu Sankranti Sankalp ({days_left} of {total_days} days left): Read Bhagavad Gita in Brahmand Library. “{thought['en']}”"
+            )
+            route = target_route or "/library/bhagavad-gita-3d"
         else:
             title = f"✨ Thought of the Day · {thought['book_en']}"
             body = f"“{thought['en']}” — Read in Brahmand Library"

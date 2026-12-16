@@ -1,5 +1,5 @@
 """Shared curated daily thoughts sourced from sacred scriptures."""
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import Dict, List, Optional
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -78,8 +78,43 @@ DAILY_THOUGHTS: List[Dict[str, str]] = [
 ]
 
 
+def get_dhanu_sankranti_gita_window(
+    now_utc: Optional[datetime] = None,
+) -> Optional[Dict[str, int]]:
+    """Return the 29-day Dhanu Sankranti (Dhanu Masa) Bhagavad Gita window (Dec 16 - Jan 13 IST)."""
+    now_ist = (now_utc or datetime.now(timezone.utc)).astimezone(IST)
+    today = now_ist.date()
+
+    if today.month == 12 and today.day >= 16:
+        start_year = today.year
+    elif today.month == 1 and today.day <= 13:
+        start_year = today.year - 1
+    else:
+        return None
+
+    start_date = date(start_year, 12, 16)
+    day_number = (today - start_date).days + 1
+    total_days = 29
+
+    if day_number < 1 or day_number > total_days:
+        return None
+
+    return {
+        "day_number": day_number,
+        "total_days": total_days,
+        "days_remaining": total_days - day_number + 1,
+    }
+
+
 def get_thought_of_the_day(offset: int = 0, now_utc: Optional[datetime] = None) -> Dict[str, str]:
     """Return a deterministic Thought of the Day based on the IST calendar day."""
+    dhanu_window = get_dhanu_sankranti_gita_window(now_utc)
+    if dhanu_window:
+        gita_thoughts = [t for t in DAILY_THOUGHTS if t.get("route") == "/library/bhagavad-gita-3d"]
+        if gita_thoughts:
+            idx = (dhanu_window["day_number"] - 1 + offset) % len(gita_thoughts)
+            return gita_thoughts[idx]
+
     now_ist = (now_utc or datetime.now(timezone.utc)).astimezone(IST)
     day_of_year = now_ist.timetuple().tm_yday
     idx = (day_of_year + offset) % len(DAILY_THOUGHTS)
