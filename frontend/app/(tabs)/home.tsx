@@ -80,7 +80,7 @@ export default function HomeScreen() {
 
 
 
-  const firstName = user?.name?.trim()?.split(/\s+/)[0] || 'Yash';
+  const firstName = user?.name?.trim()?.split(/\s+/)[0] || (t('language') === 'hi' ? 'भक्त' : 'Devotee');
   const avatarUri = user?.photo;
   const currentUserId = (user as any)?.id;
 

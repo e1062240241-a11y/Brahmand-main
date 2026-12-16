@@ -3281,116 +3281,143 @@ async def api_unblock_user(target_user_id: str, token_data: dict = Depends(verif
 
     return {'message': 'User unblocked successfully', 'unblocked_user_id': target_user_id}
 
-DEFAULT_BRAHMAND_LOGO = "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png"
+from utils.og_preview import (
+    APP_BASE_URL,
+    BACKEND_FALLBACK_BASE,
+    DEFAULT_BRAHMAND_LOGO,
+    build_sitemap_xml,
+    pick_post_preview_media,
+    pick_profile_preview_image,
+    pick_temple_preview_image,
+    render_og_html,
+    resolve_temple_for_preview,
+)
+
+
+def _public_backend_base(request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    if base.startswith("https://"):
+        return base
+    return BACKEND_FALLBACK_BASE
+
 
 @api_router.get("/share/profile/{user_id}", response_class=HTMLResponse)
 @api_router.get("/profile/{user_id}", response_class=HTMLResponse)
-async def share_profile_preview(user_id: str):
+async def share_profile_preview(user_id: str, request: Request):
     """Generate dynamic HTML Open Graph preview card for shared profile links."""
     db = await get_db()
-    user_doc = await db.get_document('users', user_id)
-    
+    user_doc = await db.get_document("users", user_id)
+
     title = "Brahmand Profile"
     description = "Check out this profile on Brahmand - Connect with your local spiritual community."
-    image_url = DEFAULT_BRAHMAND_LOGO
 
     if user_doc:
-        name = user_doc.get('name') or 'Brahmand User'
-        sl_id = user_doc.get('sl_id')
+        name = user_doc.get("name") or "Brahmand User"
+        sl_id = user_doc.get("sl_id")
         handle = f" (@{sl_id})" if sl_id else ""
         title = f"{name}{handle} on Brahmand"
-        bio = (user_doc.get('bio') or '').strip()
-        if bio:
-            description = bio
-        else:
-            description = f"View {name}'s profile and posts on Brahmand App."
+        bio = (user_doc.get("bio") or "").strip()
+        description = bio if bio else f"View {name}'s profile and posts on Brahmand App."
 
-    html_content = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>{title}</title>
-    <meta name="description" content="{description}">
-    <meta property="og:title" content="{title}">
-    <meta property="og:site_name" content="Brahmand">
-    <meta property="og:description" content="{description}">
-    <meta property="og:type" content="profile">
-    <meta property="og:url" content="https://brahmand.app/profile/{user_id}">
-    <meta property="og:image" content="{image_url}">
-    <meta property="og:image:secure_url" content="{image_url}">
-    <meta property="og:image:width" content="512">
-    <meta property="og:image:height" content="512">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{title}">
-    <meta name="twitter:description" content="{description}">
-    <meta name="twitter:image" content="{image_url}">
-    <link rel="icon" href="{DEFAULT_BRAHMAND_LOGO}">
-    <link rel="apple-touch-icon" href="{DEFAULT_BRAHMAND_LOGO}">
-    <script>
-        window.location.href = "sanatanlok://profile/{user_id}";
-    </script>
-</head>
-<body style="font-family: system-ui; text-align: center; padding: 40px; background: #FFF8F0; color: #5C250A;">
-    <img src="{image_url}" alt="Brahmand Profile" style="width: 100px; height: 100px; border-radius: 50px; margin-bottom: 20px; object-fit: cover;">
-    <h2>{title}</h2>
-    <p>{description}</p>
-    <a href="sanatanlok://profile/{user_id}" style="display: inline-block; background: #FF6B00; color: white; padding: 12px 24px; text-decoration: none; border-radius: 25px; font-weight: bold; margin-top: 15px;">Open in Brahmand App</a>
-</body>
-</html>"""
+    image_url, is_custom_image = pick_profile_preview_image(user_doc, _public_backend_base(request))
+    safe_uid = quote(user_id, safe="-._~")
+    html_content = render_og_html(
+        title=title,
+        description=description,
+        canonical_url=f"{APP_BASE_URL}/profile/{safe_uid}",
+        og_image=image_url,
+        is_custom_image=is_custom_image,
+        deep_link_url=f"sanatanlok://profile/{safe_uid}",
+        og_type="profile",
+        badge_label="BRAHMAND PROFILE",
+        avatar_style=True,
+    )
     return HTMLResponse(content=html_content)
 
+
 @api_router.get("/share/post/{post_id}", response_class=HTMLResponse)
-async def share_post_preview(post_id: str):
+@api_router.get("/post/{post_id}", response_class=HTMLResponse)
+async def share_post_preview(post_id: str, request: Request):
     """Generate dynamic HTML Open Graph preview card for shared post links."""
     db = await get_db()
-    post = await db.get_document('posts', post_id)
-    
+    post = await db.get_document("posts", post_id)
+
     title = "Brahmand"
     description = "Connect with your local spiritual community, find temples, jaap rooms, and emergency services."
-    image_url = DEFAULT_BRAHMAND_LOGO
 
     if post:
-        caption = (post.get('caption') or '').strip()
-        username = post.get('username') or post.get('user_name') or 'Someone'
+        caption = (post.get("caption") or "").strip()
+        username = post.get("username") or post.get("user_name") or "Someone"
         if caption:
-            title = f"{username} on Brahmand: \"{caption[:60]}\""
+            snippet = f"{caption[:60]}..." if len(caption) > 60 else caption
+            title = f'{username} on Brahmand: "{snippet}"'
             description = caption
         else:
             title = f"Post by {username} on Brahmand"
 
-    html_content = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>{title}</title>
-    <meta name="description" content="{description}">
-    <meta property="og:title" content="{title}">
-    <meta property="og:site_name" content="Brahmand">
-    <meta property="og:description" content="{description}">
-    <meta property="og:type" content="article">
-    <meta property="og:url" content="https://brahmand.app/post/{post_id}">
-    <meta property="og:image" content="{image_url}">
-    <meta property="og:image:secure_url" content="{image_url}">
-    <meta property="og:image:width" content="512">
-    <meta property="og:image:height" content="512">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{title}">
-    <meta name="twitter:description" content="{description}">
-    <meta name="twitter:image" content="{image_url}">
-    <link rel="icon" href="{DEFAULT_BRAHMAND_LOGO}">
-    <link rel="apple-touch-icon" href="{DEFAULT_BRAHMAND_LOGO}">
-    <script>
-        window.location.href = "sanatanlok://post/{post_id}";
-    </script>
-</head>
-<body style="font-family: system-ui; text-align: center; padding: 40px; background: #FFF8F0; color: #5C250A;">
-    <img src="{DEFAULT_BRAHMAND_LOGO}" alt="Brahmand Logo" style="width: 100px; height: 100px; border-radius: 20px; margin-bottom: 20px;">
-    <h2>{title}</h2>
-    <p>{description}</p>
-    <a href="sanatanlok://post/{post_id}" style="display: inline-block; background: #FF6B00; color: white; padding: 12px 24px; text-decoration: none; border-radius: 25px; font-weight: bold; margin-top: 15px;">Open in Brahmand App</a>
-</body>
-</html>"""
+    image_url, video_url, is_custom_image = pick_post_preview_media(post, _public_backend_base(request))
+    safe_pid = quote(post_id, safe="-._~")
+    html_content = render_og_html(
+        title=title,
+        description=description,
+        canonical_url=f"{APP_BASE_URL}/post/{safe_pid}",
+        og_image=image_url,
+        is_custom_image=is_custom_image,
+        deep_link_url=f"sanatanlok://post/{safe_pid}",
+        og_type="article",
+        og_video=video_url,
+        badge_label="SHARED ON BRAHMAND",
+        avatar_style=False,
+    )
     return HTMLResponse(content=html_content)
+
+
+@api_router.get("/share/temple/{temple_id}", response_class=HTMLResponse)
+@api_router.get("/temple/{temple_id}", response_class=HTMLResponse)
+async def share_temple_preview(temple_id: str, request: Request):
+    """Generate dynamic HTML Open Graph preview card for shared temple links."""
+    db = await get_db()
+    temple_doc = await resolve_temple_for_preview(db, temple_id)
+
+    title = "Sacred Temple on Brahmand"
+    description = "Explore temple darshan timings, live aarti, travel guidance, and spiritual heritage on Brahmand."
+    if temple_doc:
+        name = str(temple_doc.get("name") or "Sacred Temple").strip()
+        loc = temple_doc.get("location") if isinstance(temple_doc.get("location"), dict) else {}
+        loc_parts = [p for p in (loc.get("city"), loc.get("state")) if p]
+        title = f"{name} — Darshan & Aarti on Brahmand"
+        raw_desc = str(temple_doc.get("description") or temple_doc.get("overview") or "").strip()
+        if raw_desc:
+            description = raw_desc[:220] + ("..." if len(raw_desc) > 220 else "")
+        elif loc_parts:
+            description = f"Explore {name} ({', '.join(loc_parts)}) darshan timings, aarti, and history on Brahmand."
+
+    image_url, is_custom_image = pick_temple_preview_image(temple_doc, temple_id, _public_backend_base(request))
+    safe_tid = quote(temple_id, safe="-._~")
+    html_content = render_og_html(
+        title=title,
+        description=description,
+        canonical_url=f"{APP_BASE_URL}/temple/{safe_tid}",
+        og_image=image_url,
+        is_custom_image=is_custom_image,
+        deep_link_url=f"sanatanlok://temple/{safe_tid}",
+        og_type="article",
+        badge_label="BRAHMAND TEMPLE DARSHAN",
+        avatar_style=False,
+    )
+    return HTMLResponse(content=html_content)
+
+
+async def serve_sitemap_xml():
+    """Serve dynamic XML sitemap including core pages, Vedic library, and all temples."""
+    extra_temples = []
+    try:
+        db = await get_db()
+        extra_temples = await db.query_documents("temples", limit=500)
+    except Exception:
+        extra_temples = []
+    xml_body = build_sitemap_xml(extra_temples=extra_temples)
+    return Response(content=xml_body, media_type="application/xml; charset=utf-8")
 
 @api_router.get("/download", response_class=HTMLResponse)
 @api_router.get("/share/download", response_class=HTMLResponse)
@@ -18489,8 +18516,15 @@ app.include_router(e2ee_router, prefix="/api")
 app.include_router(video_upload_router)
 app.include_router(story_router)
 app.get("/health", include_in_schema=False)(health_check)
+app.get("/sitemap.xml", include_in_schema=False)(serve_sitemap_xml)
 app.get("/download", response_class=HTMLResponse)(download_app_redirect)
 app.get("/share/download", response_class=HTMLResponse)(download_app_redirect)
+app.get("/post/{post_id}", response_class=HTMLResponse)(share_post_preview)
+app.get("/share/post/{post_id}", response_class=HTMLResponse)(share_post_preview)
+app.get("/profile/{user_id}", response_class=HTMLResponse)(share_profile_preview)
+app.get("/share/profile/{user_id}", response_class=HTMLResponse)(share_profile_preview)
+app.get("/temple/{temple_id}", response_class=HTMLResponse)(share_temple_preview)
+app.get("/share/temple/{temple_id}", response_class=HTMLResponse)(share_temple_preview)
 app.get("/chand-dikha", response_class=HTMLResponse)(chand_dikha_web_card)
 app.get("/chand-dikha-wish")(chand_dikha_wish_api)
 app.get("/chand-dikha/og")(chand_dikha_og_image)

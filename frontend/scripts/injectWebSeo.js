@@ -39,19 +39,41 @@ const SEO_HEAD_TAGS = `
     <script type="application/ld+json">
       ${JSON.stringify({
         '@context': 'https://schema.org',
-        '@type': 'SoftwareApplication',
-        name: 'Brahmand',
-        alternateName: 'Sanatan Lok',
-        applicationCategory: 'LifestyleApplication',
-        operatingSystem: 'Android, iOS, Web',
-        url: SEO_URL,
-        image: SEO_IMAGE,
-        description: SEO_DESC,
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'INR',
-        },
+        '@graph': [
+          {
+            '@type': 'WebSite',
+            name: 'Brahmand',
+            alternateName: ['Brahmand App', 'Sanatan Lok'],
+            url: SEO_URL,
+          },
+          {
+            '@type': 'Organization',
+            name: 'Brahmand',
+            alternateName: 'Sanatan Lok',
+            url: SEO_URL,
+            logo: SEO_IMAGE,
+            sameAs: [
+              'https://play.google.com/store/apps/details?id=com.brahmand.app',
+              'https://apps.apple.com/in/app/brahmand-app/id6765467224',
+            ],
+          },
+          {
+            '@type': 'SoftwareApplication',
+            name: 'Brahmand',
+            alternateName: ['Brahmand App', 'Sanatan Lok'],
+            applicationCategory: 'LifestyleApplication',
+            operatingSystem: 'Android, iOS, Web',
+            url: SEO_URL,
+            downloadUrl: 'https://brahmand.app/download/',
+            image: SEO_IMAGE,
+            description: SEO_DESC,
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'INR',
+            },
+          },
+        ],
       })}
     </script>`;
 

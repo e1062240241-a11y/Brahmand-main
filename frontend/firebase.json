@@ -12,6 +12,69 @@
     ],
     "rewrites": [
       {
+        "source": "/sitemap.xml",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/share/**",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/post/**",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/temple/**",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "regex": "^/profile/(?!edit$|personality-)[^/]+$",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/download",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/download/**",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/chand-dikha",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
+        "source": "/chand-dikha/**",
+        "run": {
+          "serviceId": "brahmand-backend",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

@@ -43,20 +43,42 @@ export default function Root({ children }: PropsWithChildren) {
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               "@context": "https://schema.org",
-              "@type": "SoftwareApplication",
-              name: "Brahmand",
-              alternateName: "Sanatan Lok",
-              applicationCategory: "LifestyleApplication",
-              operatingSystem: "Android, iOS, Web",
-              url: "https://brahmand.app/",
-              image: "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png",
-              description:
-                "Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand.",
-              offers: {
-                "@type": "Offer",
-                price: "0",
-                priceCurrency: "INR",
-              },
+              "@graph": [
+                {
+                  "@type": "WebSite",
+                  name: "Brahmand",
+                  alternateName: ["Brahmand App", "Sanatan Lok"],
+                  url: "https://brahmand.app/",
+                },
+                {
+                  "@type": "Organization",
+                  name: "Brahmand",
+                  alternateName: "Sanatan Lok",
+                  url: "https://brahmand.app/",
+                  logo: "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png",
+                  sameAs: [
+                    "https://play.google.com/store/apps/details?id=com.brahmand.app",
+                    "https://apps.apple.com/in/app/brahmand-app/id6765467224",
+                  ],
+                },
+                {
+                  "@type": "SoftwareApplication",
+                  name: "Brahmand",
+                  alternateName: ["Brahmand App", "Sanatan Lok"],
+                  applicationCategory: "LifestyleApplication",
+                  operatingSystem: "Android, iOS, Web",
+                  url: "https://brahmand.app/",
+                  downloadUrl: "https://brahmand.app/download/",
+                  image: "https://brahmandfeed23.b-cdn.net/assets/brahmand_app_icon_v2.png",
+                  description:
+                    "Read Bhagavad Gita, Ramayan & Vedas, use the Jaap Counter & Live Jaap Rooms, check Daily Panchang & Kundli, and connect with your Sanatan community on Brahmand.",
+                  offers: {
+                    "@type": "Offer",
+                    price: "0",
+                    priceCurrency: "INR",
+                  },
+                },
+              ],
             }),
           }}
         />
@@ -71,7 +93,7 @@ export default function Root({ children }: PropsWithChildren) {
         {/* Preload Ionicons font for web */}
         <link
           rel="preload"
-          href="https://cdn.jsdelivr.net/npm/@expo/vector-icons@14.0.0/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf"
+          href="https://cdn.jsdelivr.net/npm/@expo/vector-icons@15.0.3/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf"
           as="font"
           type="font/ttf"
           crossOrigin="anonymous"
@@ -85,7 +107,7 @@ export default function Root({ children }: PropsWithChildren) {
               /* Load Ionicons font */
               @font-face {
                 font-family: 'Ionicons';
-                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@14.0.0/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf') format('truetype');
+                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@15.0.3/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf') format('truetype');
                 font-weight: normal;
                 font-style: normal;
                 font-display: swap;
@@ -94,7 +116,7 @@ export default function Root({ children }: PropsWithChildren) {
               /* Load Material Icons */
               @font-face {
                 font-family: 'MaterialIcons';
-                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@14.0.0/build/vendor/react-native-vector-icons/Fonts/MaterialIcons.ttf') format('truetype');
+                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@15.0.3/build/vendor/react-native-vector-icons/Fonts/MaterialIcons.ttf') format('truetype');
                 font-weight: normal;
                 font-style: normal;
                 font-display: swap;
@@ -103,7 +125,7 @@ export default function Root({ children }: PropsWithChildren) {
               /* Load FontAwesome */
               @font-face {
                 font-family: 'FontAwesome';
-                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@14.0.0/build/vendor/react-native-vector-icons/Fonts/FontAwesome.ttf') format('truetype');
+                src: url('https://cdn.jsdelivr.net/npm/@expo/vector-icons@15.0.3/build/vendor/react-native-vector-icons/Fonts/FontAwesome.ttf') format('truetype');
                 font-weight: normal;
                 font-style: normal;
                 font-display: swap;
