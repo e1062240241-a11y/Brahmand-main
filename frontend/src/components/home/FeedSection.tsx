@@ -15,6 +15,7 @@ import HomeFeedTabs, { HOME_FEED_TABS_HEIGHT } from '../HomeFeedTabs';
 import { useFeedStore } from '../../store/feedStore';
 import { useFeedOptimizationStore } from '../../store/feedOptimizationStore';
 import { getHomeFeed } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
 import { useTranslation } from '../../utils/i18n';
 const SafeFlashList = FlashList as any;
 
@@ -214,6 +215,12 @@ const FeedSection: React.FC<FeedSectionProps> = ({
       return;
     }
 
+    if (!useAuthStore.getState().token) {
+      setLoadingFeed(false);
+      setLoadingMoreFeed(false);
+      return;
+    }
+
     const cached = useFeedStore.getState().tabFeeds[tabToLoad];
     const hasCache = cached && cached.posts && cached.posts.length > 0;
 
@@ -249,6 +256,7 @@ const FeedSection: React.FC<FeedSectionProps> = ({
           posts: [],
           offset: 0,
           hasMore: false,
+          lastFetched: Date.now(),
         });
       }
     } finally {
@@ -258,14 +266,16 @@ const FeedSection: React.FC<FeedSectionProps> = ({
   }, [setTabFeed]);
 
   // Load feed when tab changes
+  const authToken = useAuthStore((state) => state.token);
   useEffect(() => {
+    if (!authToken) return;
     const cached = tabFeeds[activeTab];
     const nowTime = Date.now();
     const isStale = !cached || cached.lastFetched === 0 || (nowTime - cached.lastFetched > 900000); // 15 minutes stale
     if (isStale) {
       loadFeedPosts(0, false, activeTab);
     }
-  }, [activeTab, loadFeedPosts, tabFeeds]);
+  }, [activeTab, authToken, loadFeedPosts, tabFeeds]);
 
   // Seed the feed from WatermelonDB cache so the feed shows instantly on app
   // reopen instead of flashing an empty state and blocking on the network (for_you only).

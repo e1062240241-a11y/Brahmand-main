@@ -213,6 +213,93 @@
       font-size: 14px;
     }
     .links a { color: #8F1C14; font-weight: 600; text-decoration: none; }
+    .app-banner {
+      background: linear-gradient(135deg, #FFF5EC 0%, #FDFBF7 100%);
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      border-radius: 18px;
+      padding: 22px 20px;
+      margin: 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .app-banner-info { flex: 1; min-width: 220px; }
+    .app-banner-badge {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #FF6B00;
+      margin-bottom: 4px;
+    }
+    .app-banner h3 { font-size: 17px; color: #8F1C14; margin-bottom: 4px; }
+    .app-banner p { font-size: 13px; color: #5A3E2B; }
+    .faq-form-box {
+      margin-top: 18px;
+      padding-top: 18px;
+      border-top: 1px dashed rgba(212, 175, 55, 0.55);
+    }
+    .faq-form-box h3 { font-size: 16px; color: #8F1C14; margin-bottom: 6px; }
+    .faq-form-desc { font-size: 13px; color: #5A3E2B; margin-bottom: 12px; }
+    .faq-type-row { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .faq-type-btn {
+      border: 1px solid rgba(212, 175, 55, 0.5);
+      background: #FFFFFF;
+      color: #5A3E2B;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .faq-type-btn.active { background: #8F1C14; color: #FFFFFF; border-color: #8F1C14; }
+    .faq-input, .faq-textarea {
+      width: 100%;
+      border: 1px solid rgba(212, 175, 55, 0.55);
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-family: inherit;
+      color: #2C2C2C;
+      margin-bottom: 10px;
+      outline: none;
+    }
+    .faq-input:focus, .faq-textarea:focus { border-color: #8F1C14; }
+    .faq-textarea { min-height: 84px; resize: vertical; }
+    .faq-submit-btn {
+      background: linear-gradient(135deg, #B8332A 0%, #8F1C14 100%);
+      color: #FFFFFF;
+      border: none;
+      padding: 11px 20px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(143, 28, 20, 0.22);
+    }
+    .faq-status {
+      margin-top: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #166534;
+      background: #ECFDF5;
+      border: 1px solid #A7F3D0;
+      border-radius: 10px;
+      padding: 9px 12px;
+      display: none;
+    }
+    .user-submissions { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .user-sub-card {
+      background: #FDF6EC;
+      border: 1px solid rgba(212, 175, 55, 0.4);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .user-sub-meta { font-size: 12px; font-weight: 700; color: #8F1C14; margin-bottom: 4px; }
+    .user-sub-text { font-size: 14px; color: #2C2C2C; }
     footer { text-align: center; padding: 20px; font-size: 13px; color: #6B7280; }
   </style>
 </head>
@@ -286,13 +373,38 @@
         <h3>What is Live Jaap Room on Brahmand?</h3>
         <p>Live Jaap Rooms let devotees chant together in synchronized audio sessions, helping you build a consistent daily spiritual practice.</p>
       </div>
+
+      <div class="faq-form-box">
+        <h3>Have a Question or Suggestion?</h3>
+        <p class="faq-form-desc">Ask about Mantra Jaap, Live Rooms, or suggest a new mantra for the Brahmand Jaap Counter.</p>
+        <div class="faq-type-row">
+          <button type="button" class="faq-type-btn active" data-type="Question">❓ Question</button>
+          <button type="button" class="faq-type-btn" data-type="Suggestion">💡 Suggestion</button>
+        </div>
+        <form id="jaapFaqForm">
+          <input id="jaapUserName" type="text" class="faq-input" placeholder="Your Name (optional)" maxlength="60" />
+          <textarea id="jaapUserMessage" class="faq-textarea" placeholder="Write your question or suggestion here..." required maxlength="500"></textarea>
+          <button type="submit" class="faq-submit-btn">Submit Question / Suggestion</button>
+        </form>
+        <div id="jaapFormStatus" class="faq-status"></div>
+        <div id="jaapSubmissionsList" class="user-submissions"></div>
+      </div>
     </section>
+
+    <aside class="app-banner" aria-label="Brahmand App">
+      <div class="app-banner-info">
+        <div class="app-banner-badge">Free Sanatan App · Android &amp; iOS</div>
+        <h3>Build Your Daily Naam Jaap Habit on Brahmand</h3>
+        <p>Track lifetime Mala streaks, join 1000+ devotees in Live Jaap Rooms, and earn milestone certificates — completely ad-free.</p>
+      </div>
+      <a class="btn-primary" href="/download/">Get Brahmand App &rarr;</a>
+    </aside>
 
     <nav class="links" aria-label="Explore more Brahmand features">
       <a href="/bhagavad-gita/">📖 Read Bhagavad Gita</a>
-      <a href="/kundli-panchang/">📅 Free Kundli &amp; Daily Panchang</a>
+      <a href="/kundli/">🪐 Free Vedic Kundli</a>
+      <a href="/kundli-panchang/">📅 Daily Panchang</a>
       <a href="/download/">📲 Download Brahmand App</a>
-      <a href="/">🏠 Open Brahmand Web</a>
     </nav>
   </main>
 
@@ -323,6 +435,71 @@
         beadEl.textContent = '0';
         malaEl.textContent = '0';
       });
+
+      var STORAGE_KEY = 'brahmand_jaap_faq_submissions_v1';
+      var selectedType = 'Question';
+      var typeButtons = document.querySelectorAll('.faq-type-btn');
+      var form = document.getElementById('jaapFaqForm');
+      var nameInput = document.getElementById('jaapUserName');
+      var messageInput = document.getElementById('jaapUserMessage');
+      var statusEl = document.getElementById('jaapFormStatus');
+      var listEl = document.getElementById('jaapSubmissionsList');
+
+      typeButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectedType = btn.getAttribute('data-type') || 'Question';
+          typeButtons.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+        });
+      });
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function loadSubmissions() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (e) { return []; }
+      }
+
+      function renderSubmissions() {
+        var items = loadSubmissions();
+        if (!items.length) { listEl.innerHTML = ''; return; }
+        listEl.innerHTML = items.map(function (item) {
+          var icon = item.type === 'Suggestion' ? '💡' : '❓';
+          var author = item.name ? escapeHtml(item.name) : 'Devotee';
+          return '<div class="user-sub-card">' +
+            '<div class="user-sub-meta">' + icon + ' ' + escapeHtml(item.type) + ' · ' + author + '</div>' +
+            '<div class="user-sub-text">' + escapeHtml(item.message) + '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var msg = (messageInput.value || '').trim();
+        if (!msg) return;
+        var items = loadSubmissions();
+        items.unshift({
+          type: selectedType,
+          name: (nameInput.value || '').trim(),
+          message: msg,
+          createdAt: new Date().toISOString()
+        });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, 20))); } catch (err) {}
+        messageInput.value = '';
+        statusEl.textContent = '🙏 Dhanyavaad! Your ' + selectedType.toLowerCase() + ' has been added.';
+        statusEl.style.display = 'block';
+        renderSubmissions();
+      });
+
+      renderSubmissions();
     })();
   </script>
 </body>

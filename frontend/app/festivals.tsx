@@ -13,10 +13,12 @@ import {
   Pressable,
   ActivityIndicator,
   RefreshControl,
+  FlatList,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -81,8 +83,9 @@ interface FestivalItemProps {
   onPress: (index: number) => void;
 }
 
-// FlashList v2 compatibility helper (matching temple.tsx & profile.tsx)
+// FlashList v2 compatibility helper; use standard FlatList on Web where FlashList can collapse
 const SafeFlashList = FlashList as any;
+const ListComponent: any = Platform.OS === 'web' ? FlatList : SafeFlashList;
 
 // ============================================================================
 // CONSTANTS & HELPERS
@@ -723,6 +726,14 @@ const FestivalPage: React.FC = () => {
       locations={[0, 0.0913, 0.25]}
       style={styles.gradientContainer}
     >
+      <Head>
+        <title>Hindu Festivals, Ekadashi &amp; Puja Vidhi | Brahmand</title>
+        <meta
+          name="description"
+          content="Explore upcoming Hindu festivals, Ekadashi dates, Puja Vidhi, Vrat Katha, and festival reminders on Brahmand."
+        />
+        <link rel="canonical" href="https://brahmand.app/festivals/" />
+      </Head>
       <SafeAreaView style={styles.page} edges={['top']}>
         {/* Top Header Bar with Transparent Back Button & Corner Notification Bell */}
         <View style={styles.headerBar}>
@@ -756,11 +767,12 @@ const FestivalPage: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        <SafeFlashList
+        <ListComponent
           data={festivals}
           renderItem={renderItem}
-          estimatedItemSize={132}
+          {...(Platform.OS !== 'web' ? { estimatedItemSize: 132 } : {})}
           keyExtractor={keyExtractor}
+          style={{ flex: 1 }}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={listHeader}
@@ -777,7 +789,24 @@ const FestivalPage: React.FC = () => {
               <View style={{ paddingVertical: 40, alignItems: 'center' }}>
                 <CustomLoader size={60} message={isHindi ? 'त्योहार लोड हो रहे हैं...' : 'Loading Festivals...'} />
               </View>
-            ) : null
+            ) : (
+              <View style={{ paddingVertical: 28, paddingHorizontal: 20, alignItems: 'center' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#8F1C14', marginBottom: 6, textAlign: 'center' }}>
+                  {isHindi ? 'त्योहार लोड नहीं हो सके' : 'Unable to load upcoming festivals'}
+                </Text>
+                <Text style={{ fontSize: 13, color: '#5A3E2B', marginBottom: 14, textAlign: 'center' }}>
+                  {isHindi ? 'कृपया इंटरनेट या सर्वर कनेक्शन जांचें और पुनः प्रयास करें।' : 'Please check your connection or backend server and try again.'}
+                </Text>
+                <TouchableOpacity
+                  onPress={handleRefresh}
+                  style={{ backgroundColor: '#8F1C14', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
+                    {isHindi ? 'पुनः प्रयास करें' : 'Retry'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )
           }
         />
 

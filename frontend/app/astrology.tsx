@@ -17,6 +17,7 @@ import {
 import Reanimated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -117,7 +118,7 @@ const CITIES_DB = [
 
 export default function AstrologyScreen() {
   const router = useRouter();
-  const { user, updateUser } = useAuthStore();
+  const { user, token, isLoading: authLoading, updateUser } = useAuthStore();
   const [data, setData] = useState<any>(null);
   const dataRef = useRef<any>(null);
   const [loading, setLoading] = useState(true);
@@ -172,6 +173,15 @@ export default function AstrologyScreen() {
 
   useEffect(() => {
     isMountedRef.current = true;
+
+    if (authLoading) {
+      return () => { isMountedRef.current = false; };
+    }
+
+    if (!token) {
+      setLoading(false);
+      return () => { isMountedRef.current = false; };
+    }
 
     const checkAndInitProfile = async () => {
       // Start with already-synced user from authStore (refreshed by loadStoredAuth on startup)
@@ -268,7 +278,7 @@ export default function AstrologyScreen() {
     checkAndInitProfile();
 
     return () => { isMountedRef.current = false; };
-  }, [fetchKundli]);
+  }, [authLoading, token, fetchKundli]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -532,9 +542,56 @@ export default function AstrologyScreen() {
     return '';
   }, [activeCosmicTab, report]);
 
-  if (loading) {
+  const kundliHead = (
+    <Head>
+      <title>Create Your Free Vedic Kundli | Brahmand App</title>
+      <meta
+        name="description"
+        content="Log in to Brahmand to view your private Janam Kundli, Lagna chart, Nakshatra, and personalized Vedic astrology insights."
+      />
+      <meta name="robots" content="noindex, nofollow" />
+      <link rel="canonical" href="https://brahmand.app/kundli" />
+    </Head>
+  );
+
+  if (!authLoading && !token) {
     return (
-      <BrandedLoading message="Mapping your cosmic stars..." />
+      <>
+        {kundliHead}
+        <LinearGradient
+          colors={['#FF8D57', '#EA9B76', '#FFEEE5']}
+          locations={[0, 0.15, 0.45]}
+          style={styles.gateContainer}
+        >
+          <SafeAreaView style={styles.gateSafeArea}>
+            <View style={styles.gateCard}>
+              <Text style={styles.gateLockIcon}>🔒</Text>
+              <Text style={styles.gateTitle}>Aapki Kundli Private Hai</Text>
+              <Text style={styles.gateSubtitle}>
+                Aapki Janam Kundli, Nakshatra aur personal Vedic birth chart keval aapke account ke liye surakshit hai. Dekhne ya nayi Kundli banane ke liye login karein.
+              </Text>
+              <TouchableOpacity
+                style={styles.gateButton}
+                onPress={() => router.push('/auth/phone')}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Login or Sign Up"
+              >
+                <Text style={styles.gateButtonText}>Login / Sign Up</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        </LinearGradient>
+      </>
+    );
+  }
+
+  if (loading || authLoading) {
+    return (
+      <>
+        {kundliHead}
+        <BrandedLoading message="Mapping your cosmic stars..." />
+      </>
     );
   }
 
@@ -570,7 +627,9 @@ export default function AstrologyScreen() {
   ];
 
   return (
-    <LinearGradient 
+    <>
+      {kundliHead}
+      <LinearGradient 
       colors={['#FF8D57', '#EA9B76', '#FFEEE5']} 
       locations={[0, 0.1058, 0.2212]} 
       start={{ x: 0, y: 0 }}
@@ -1273,6 +1332,7 @@ export default function AstrologyScreen() {
         </KeyboardAvoidingView>
       </Modal>
     </LinearGradient>
+    </>
   );
 }
 
@@ -1879,5 +1939,66 @@ const styles = StyleSheet.create({
   },
   modalScrollContent: {
     paddingBottom: Platform.OS === 'android' ? 140 : 24,
+  },
+  gateContainer: {
+    flex: 1,
+    width: '100%',
+    minHeight: '100%',
+  },
+  gateSafeArea: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  gateCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingVertical: 32,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    shadowColor: '#8F1C14',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    elevation: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.35)',
+  },
+  gateLockIcon: {
+    fontSize: 44,
+    marginBottom: 14,
+  },
+  gateTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#8F1C14',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  gateSubtitle: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: '#5A3E2B',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  gateButton: {
+    width: '100%',
+    backgroundColor: '#8F1C14',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gateButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
 });

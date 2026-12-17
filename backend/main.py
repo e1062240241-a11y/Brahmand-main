@@ -317,6 +317,11 @@ default_allowed_origins = [
     "http://localhost:8000",
     "http://0.0.0.0:8081",
     "http://localhost:8081",
+    "http://127.0.0.1:8081",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:19006",
+    "http://127.0.0.1:19006",
 ]
 allowed_origins = []
 allow_origin_regex = None
@@ -1195,7 +1200,11 @@ app.add_middleware(
 def _is_origin_allowed(origin: str) -> bool:
     if not origin or origin == "*":
         return True
+    if cors_origins == "*":
+        return True
     if allowed_origins and ("*" in allowed_origins or origin in allowed_origins):
+        return True
+    if origin.startswith(("http://localhost:", "http://127.0.0.1:", "http://0.0.0.0:")):
         return True
     return False
 
@@ -17643,8 +17652,8 @@ async def _remove_socket_from_voice_room(sid: str):
 @sio.event
 async def connect(sid, environ, auth):
     logger.info(f"Socket connected: {sid}")
-    if auth and isinstance(auth, dict) and 'token' in auth:
-        token = auth['token']
+    token = auth.get('token') if isinstance(auth, dict) else None
+    if isinstance(token, str) and token.strip():
         if token.startswith("Bearer "):
             token = token[7:]
         try:

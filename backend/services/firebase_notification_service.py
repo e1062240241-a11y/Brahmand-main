@@ -456,11 +456,15 @@ class FirebaseNotificationService:
                         )
                     
                     failed_tokens = []
+                    sanitized_fcm_data = {
+                        str(k): ("" if v is None else str(v))
+                        for k, v in (data or {}).items()
+                    }
                     for token in fcm_native_tokens:
                         try:
                             message_kwargs: dict[str, Any] = {
                                 'notification': notification,
-                                'data': data or {},
+                                'data': sanitized_fcm_data,
                                 'token': token
                             }
                             if android_config:
