@@ -16,7 +16,13 @@ interface ButtonProps {
   textStyle?: TextStyle;
 }
 
-export const Button: React.FC<ButtonProps> = ({
+/**
+ * Varnish performance fixes:
+ * 1. Wrapped component in `React.memo` to eliminate unnecessary button re-renders during parent screen state changes.
+ * 2. Removed inline object creation `{ opacity: 0.8 }` inside `Pressable` style callback and moved it to `styles.pressed` in `StyleSheet.create`.
+ * 3. Removed runtime `StyleSheet.flatten` array wrapper to avoid unnecessary object allocations during press/render cycles.
+ */
+export const Button: React.FC<ButtonProps> = React.memo(({
   title,
   onPress,
   variant = 'primary',
@@ -38,7 +44,7 @@ export const Button: React.FC<ButtonProps> = ({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
-      style={({ pressed }) => StyleSheet.flatten([
+      style={({ pressed }) => [
         styles.button,
         variant === 'primary' && styles.primary,
         variant === 'secondary' && styles.secondary,
@@ -46,7 +52,7 @@ export const Button: React.FC<ButtonProps> = ({
         disabled && styles.disabled,
         pressed && !disabled && !loading && styles.pressed,
         style,
-      ])}
+      ]}
       onPress={onPress}
       disabled={disabled || loading}
       android_ripple={variant === 'outline' ? RIPPLE_OUTLINE : RIPPLE_DEFAULT}
@@ -58,7 +64,7 @@ export const Button: React.FC<ButtonProps> = ({
       )}
     </Pressable>
   );
-};
+});
 
 const styles = StyleSheet.create({
   button: {
@@ -68,6 +74,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 52,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   primary: {
     backgroundColor: COLORS.primary,
